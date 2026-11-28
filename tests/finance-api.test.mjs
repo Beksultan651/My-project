@@ -51,6 +51,7 @@ test("finance API keeps each resource private and rejects expired or logged-out 
     ledger.budget = { ...ledger.budget, income: "1234.50" };
     const owner = await request("/api/finance", b.token, "PUT", { userId: b.id, version: 0, data: ledger });
     assert.equal(owner.status, 200);
+    assert.equal((await request("/api/finance", b.token, "PUT", { userId: b.id, version: 1, data: ledger, unexpected: true })).status, 400);
     const foreign = await request("/api/finance?userId=" + b.id, a.token);
     assert.equal(foreign.status, 200);
     assert.deepEqual((await foreign.json()).data, null);
@@ -94,6 +95,7 @@ test("finance API keeps each resource private and rejects expired or logged-out 
     const admin = await fixture();
     await db.user.update({ where: { id: admin.id }, data: { isAdmin: true } });
     const report = await store.createSession(b.id);
+    assert.equal((await request("/api/complaints", report, "POST", { message: "Isolated review fixture", reviewed: true })).status, 400);
     assert.equal((await request("/api/complaints", report, "POST", { message: "Isolated review fixture" })).status, 201);
     const complaint = await db.complaint.findFirstOrThrow({ where: { userId: b.id } });
     assert.equal((await request("/api/complaints", report, "PATCH", { id: complaint.id })).status, 403);

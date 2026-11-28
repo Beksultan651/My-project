@@ -19,7 +19,8 @@ async function handle(request: Request) {
   if (request.method === "PATCH" && !isAdmin) return json({}, 403);
   const input = await readJson(request, 10000);
   if (request.method === "PATCH") {
-    const id = input?.id;
+    if (!input || Object.keys(input).some((key) => key !== "id")) return json({}, 400);
+    const id = input.id;
     if (typeof id !== "string" || !id || id.length > 100) return json({}, 400);
     return db.$transaction(async (tx) => {
       const complaint = await tx.complaint.findUnique({ where: { id }, select: { userId: true } });
@@ -31,7 +32,8 @@ async function handle(request: Request) {
       return json({});
     });
   }
-  const message = typeof input?.message === "string" ? input.message.trim() : "";
+  if (!input || Object.keys(input).some((key) => key !== "message")) return json({}, 400);
+  const message = typeof input.message === "string" ? input.message.trim() : "";
   if (!message || message.length > 2000) return json({}, 400);
   if (!allowAttempt("complaint:" + viewer.id, 5)) return json({}, 429);
   await db.complaint.create({ data: { message, userId: viewer.id } });

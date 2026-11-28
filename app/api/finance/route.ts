@@ -32,6 +32,10 @@ export async function PUT(request: Request) {
     if (!body || typeof version !== "number" || !Number.isSafeInteger(version) || version < 0) {
       return json({ error: "formInvalid" }, 400);
     }
+    const keys = body.source === "legacy"
+      ? ["source", "password", "userId", "version"]
+      : ["data", "userId", "version"];
+    if (Object.keys(body).some((key) => !keys.includes(key))) return json({ error: "formInvalid" }, 400);
     if (body.userId !== user.id) return json({ error: "recordChanged" }, 409);
 
     if (body.source === "legacy") {

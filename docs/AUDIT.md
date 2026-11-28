@@ -38,6 +38,14 @@ See verification and commits below.
 
 See the per-finding status at the end of this report. Existing authenticated finance reads and writes are scoped to the session owner. Composite foreign keys bind transaction accounts and categories to the same ledger. Snapshot replacement applies the ledger revision and all child records in one transaction.
 
+### Defense branch addendum
+
+| ID | Severity | File | Finding and fix |
+| --- | --- | --- | --- |
+| D01 | Medium | `app/api/finance/route.ts:32`, `app/api/complaints/route.ts:22` | Unexpected envelope fields were ignored. Strict keys for these operations and isolated API regression assertions now enforce the contracts. |
+
+The defense branch preserves the size-limited one-time legacy import. Pagination and stricter validation of the remaining older endpoints are still tracked as A09 and A17.
+
 ## Questions for the owner
 
 - Should account-lifecycle management and complaint review be split into separate staff roles? These global workflows currently use the active administrator role. Financial data and real-user learning tasks use user-granted supervision.
