@@ -7,6 +7,8 @@ export const localeNames: Record<Locale, string> = { kk: "Қазақша", ru: "
 
 // Әр жолда: қазақша, орысша, ағылшынша.
 export const messages = {
+  unexpectedError: ["Бетті ашу кезінде қате шықты.", "При открытии страницы произошла ошибка.", "This page could not load."],
+  retryPage: ["Қайталап көру", "Попробовать снова", "Try again"],
   appName: ["Қаржылық сауаттылық", "Финансовая грамотность", "Financial literacy"],
   appDescription: ["Кіріс, шығыс және жинақты басқару.", "Управление доходами, расходами и накоплениями.", "Manage income, spending and savings."],
   home: ["Басты бет", "Главная", "Home"],

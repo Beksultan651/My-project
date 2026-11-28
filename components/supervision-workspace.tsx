@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { PageHeading } from "@/components/ui";
 import { LearningWorkspace } from "@/components/learning-workspace";
 import { createRecordId } from "@/lib/record-id";
+import { csvDocument } from "@/lib/csv";
 
 type Operation = {
   date: string;
@@ -56,23 +57,8 @@ const panels = [
   "Хабарламалар",
   "Есептер",
 ] as const;
-function exportCsv(rows: string[][]) {
-  const csv = rows
-    .map((row) =>
-      row
-        .map(
-          (value) =>
-            '"' +
-            (/^[=+@\-\t\r]/.test(value) ? "'" : "") +
-            value.replaceAll('"', '""') +
-            '"',
-        )
-        .join(";"),
-    )
-    .join("\r\n");
-  const url = URL.createObjectURL(
-    new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }),
-  );
+function downloadReport(file: Blob) {
+  const url = URL.createObjectURL(file);
   const a = document.createElement("a");
   a.href = url;
   a.download = "qarjy-report.csv";
@@ -99,28 +85,55 @@ export default function SupervisionPage() {
     [advice, setAdvice] = useState(false);
   const retry = useRef({ signature: "", key: "" }),
     inFlight = useRef(false);
+  const requestSequence = useRef(0);
   const refresh = useCallback(async (signal?: AbortSignal) => {
+    const sequence = ++requestSequence.current;
+    const current = () => !signal?.aborted && requestSequence.current === sequence;
     try {
       const r = await fetch("/api/supervision", { cache: "no-store", signal });
-      if (!r.ok) throw Error();
+      if (!r.ok) {
+        if (current() && (r.status === 401 || r.status === 403)) setData(null);
+        throw new Error();
+      }
       const result = await r.json();
-      if (!signal?.aborted) {
+      if (current()) {
         setData(result);
         setError("");
       }
+      return true;
     } catch {
-      if (!signal?.aborted)
-        setError("Деректерді жүктеу мүмкін болмады. Қайталап көріңіз.");
+      if (current()) setError("Деректерді жүктеу мүмкін болмады. Қайталап көріңіз.");
+      return false;
     }
   }, []);
   useEffect(() => {
-    const controller = new AbortController();
-    const first = setTimeout(() => void refresh(controller.signal), 0);
-    const timer = setInterval(() => void refresh(controller.signal), 30000);
+    let controller: AbortController | undefined;
+    let timer: ReturnType<typeof setTimeout>;
+    let delay = 30000;
+
+    function schedule(wait: number) {
+      timer = setTimeout(async () => {
+        if (document.hidden) return;
+        const request = new AbortController();
+        controller = request;
+        const ok = await refresh(request.signal);
+        if (request.signal.aborted) return;
+        delay = ok ? 30000 : Math.min(delay * 2, 240000);
+        schedule(delay);
+      }, wait);
+    }
+    function onVisibility() {
+      clearTimeout(timer);
+      controller?.abort();
+      if (!document.hidden) schedule(0);
+    }
+
+    document.addEventListener("visibilitychange", onVisibility);
+    onVisibility();
     return () => {
-      controller.abort();
-      clearTimeout(first);
-      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      clearTimeout(timer);
+      controller?.abort();
     };
   }, [refresh]);
   async function send(body: Record<string, unknown>) {
@@ -198,28 +211,41 @@ export default function SupervisionPage() {
     ).length;
   const linked = admin ? !!person : !!person?.permissions.includes(peer);
   async function report(target: Row[]) {
-    if (
-      admin &&
-      !(await send({
-        action: "export",
-        peer: target.length === 1 ? target[0].id : "",
-        scope: target.map((r) => r.id),
-      }))
-    )
+    if (!target.length || inFlight.current) return;
+    if (admin) {
+      inFlight.current = true;
+      setBusy(true);
+      try {
+        const response = await fetch("/api/supervision", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "export", peer: "", scope: target.map((r) => r.id) }),
+        });
+        if (!response.ok) throw new Error();
+        downloadReport(await response.blob());
+      } catch {
+        await refresh();
+        setError("Есеп жүктелмеді. Рұқсат пен таңдалған пайдаланушыларды тексеріңіз.");
+      } finally {
+        inFlight.current = false;
+        setBusy(false);
+      }
       return;
-    exportCsv([
+    }
+    const rows = [
       ["Пайдаланушы", "Бөлінді (₸)", "Шығын (₸)", "Қалдық (₸)"],
       ...target.map((r) => {
         const g = sum(r.grants),
           s = sum(expenses(r));
         return [
           r.name,
-          String(g / 100),
-          String(s / 100),
-          String((g - s) / 100),
+          BigInt(g),
+          BigInt(s),
+          BigInt(g - s),
         ];
       }),
-    ]);
+    ];
+    downloadReport(new Blob([csvDocument(rows)], { type: "text/csv;charset=utf-8" }));
   }
   function bars(values: Map<string, number>) {
     const max = Math.max(1, ...values.values());
@@ -659,7 +685,7 @@ export default function SupervisionPage() {
             <div className="flex flex-wrap gap-2">
               <button
                 className="button button-outline"
-                disabled={!person}
+                disabled={!person || busy}
                 onClick={() => person && report([person])}
               >
                 Жеке есеп · CSV
@@ -667,6 +693,7 @@ export default function SupervisionPage() {
               {admin && (
                 <button
                   className="button button-outline"
+                  disabled={!rows.length || busy}
                   onClick={() => report(rows)}
                 >
                   Жалпы есеп · CSV

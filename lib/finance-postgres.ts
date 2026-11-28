@@ -82,12 +82,16 @@ export class FinancePostgres {
       ? { id: row.id, username: row.username } : null;
   }
 
-  async createSession(userId: string) {
+  async createSession(userId: string, previousToken?: string) {
     const token = randomBytes(32).toString("base64url");
     const now = Date.now();
     const created = await this.db.$transaction(async tx => {
       const active = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM users WHERE id = ${userId} AND status = 'ACTIVE' FOR UPDATE`;
       if (!active.length) return false;
+      await tx.session.deleteMany({ where: { userId, expires: { lte: BigInt(now) } } });
+      if (previousToken && /^[\w-]{43}$/.test(previousToken)) {
+        await tx.session.deleteMany({ where: { tokenHash: tokenHash(previousToken) } });
+      }
       await tx.session.create({ data: { tokenHash: tokenHash(token), userId, expires: BigInt(now + SESSION_SECONDS * 1000) } });
       return true;
     });

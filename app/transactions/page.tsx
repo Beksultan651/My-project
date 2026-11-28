@@ -11,6 +11,7 @@ import { Icon } from "@/components/icons";
 import { EmptyState, PageHeading, TransactionList } from "@/components/ui";
 import { TransactionDialog, type TransactionEditor } from "@/components/transaction-dialog";
 import { totals } from "@/lib/finance";
+import { csvDocument } from "@/lib/csv";
 import { currencies } from "@/lib/finance-storage";
 import { filterTransactions, type TransactionSort } from "@/lib/transactions";
 import type { Transaction } from "@/types/finance";
@@ -55,15 +56,14 @@ function Transactions({ initialAccount }: { initialAccount: string }) {
   }
 
   function exportCsv() {
-    const safe = (value: string) => `"${(/^[=+\-@\t\r]/.test(value.trimStart()) ? "'" : "") + value.replaceAll('"', '""')}"`;
     const rows = [
       [t("date"), t("transactionDescription"), t("transactionType"), t("category"), t("amount"), t("account"), t("currency")],
       ...filtered.map((entry) => [
         entry.date, entry.description, t(entry.type), categoryName(entry.categoryId),
-        (entry.amount / 100).toFixed(2), accountName(entry.accountId), accountCurrency(entry.accountId),
+        BigInt(entry.amount), accountName(entry.accountId), accountCurrency(entry.accountId),
       ]),
     ];
-    const url = URL.createObjectURL(new Blob(["\ufeff" + rows.map((row) => row.map(safe).join(";")).join("\r\n")], {
+    const url = URL.createObjectURL(new Blob([csvDocument(rows)], {
       type: "text/csv;charset=utf-8",
     }));
     const link = document.createElement("a");

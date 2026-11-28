@@ -20,8 +20,8 @@ test("learning profiles, task CRUD, ownership and completion", async () => {
     return { ...user, token: await store.createSession(user.id) };
   }
 
-  async function request(user, method = "GET", body) {
-    const response = await fetch(origin + "/api/learning-tasks", {
+  async function request(user, method = "GET", body, path = "/api/learning-tasks") {
+    const response = await fetch(origin + path, {
       method, headers: { origin, cookie: user ? "qarjy_account=" + user.token : "", "content-type": "application/json" },
       body: body && JSON.stringify(body),
     });
@@ -46,6 +46,9 @@ test("learning profiles, task CRUD, ownership and completion", async () => {
     assert.equal((await request(reviewer)).data.demo, null);
 
     const draft = { body: "Create a savings plan", assigneeId: learner.id, completed: false };
+    assert.equal((await request(admin, "POST", draft)).status, 403);
+    const consent = (active) => request(learner, "POST", { action: "permission", peer: admin.id, active }, "/api/supervision");
+    assert.equal((await consent(true)).status, 200);
     const created = await request(admin, "POST", draft);
     assert.equal(created.status, 201);
     const { id } = created.data;
@@ -57,11 +60,18 @@ test("learning profiles, task CRUD, ownership and completion", async () => {
     assert.equal((await db.learningTask.findUnique({ where: { id } })).completed, true);
     assert.equal((await request(admin, "PATCH", { ...draft, id, body: "Edit the plan" })).status, 200);
     assert.equal((await request(learner)).data.tasks[0].body, "Edit the plan");
+    assert.equal((await consent(false)).status, 200);
+    assert.equal((await request(admin)).data.tasks.some((task) => task.id === id), false);
+    assert.equal((await request(admin, "PATCH", { ...draft, id })).status, 403);
+    assert.equal((await request(admin, "DELETE", { id })).status, 403);
+    assert.equal((await request(learner)).data.tasks[0].body, "Edit the plan");
+    assert.equal((await consent(true)).status, 200);
     assert.equal((await request(admin, "DELETE", { id })).status, 200);
     assert.equal((await request(learner)).data.tasks.length, 0);
     assert.equal(await db.adminEvent.count({ where: { actor: admin.id, action: "learning.task.delete", reference: id } }), 1);
   } finally {
     await db.adminEvent.deleteMany({ where: { actor: { in: ids } } });
+    await db.supervision.deleteMany({ where: { studentId: { in: ids } } });
     await db.user.deleteMany({ where: { id: { in: ids } } });
     await db.$disconnect();
   }

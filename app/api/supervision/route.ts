@@ -2,6 +2,8 @@ import { getFinanceAccountDb } from "@/lib/finance-postgres";
 import { getPrisma } from "@/lib/prisma";
 import { getToken, json, readJson, sameOrigin } from "@/lib/finance-http";
 import { parseMoney, validDate } from "@/lib/finance";
+import { lockSupervision } from "@/lib/supervision-access";
+import { createSupervisionReport } from "@/lib/supervision-report";
 
 async function handle(req: Request) {
   if ((req.method !== "GET" || req.headers.has("origin")) && !sameOrigin(req))
@@ -142,7 +144,7 @@ async function handle(req: Request) {
     return json({ registered, isAdmin, admins, rows, messages });
   }
   const b = await readJson(req, 12000);
-  if (!b || typeof b.peer !== "string") return json({}, 400);
+  if (!b || typeof b.peer !== "string" || b.peer.length > 100) return json({}, 400);
   const studentId = isAdmin ? b.peer : id,
     adminId = isAdmin ? id : b.peer;
   const pair = { studentId, adminId };
@@ -153,7 +155,7 @@ async function handle(req: Request) {
         if (
           isAdmin ||
           typeof b.active !== "boolean" ||
-          !(await tx.user.count({ where: { id: adminId, isAdmin: true } }))
+          !(await tx.user.count({ where: { id: adminId, isAdmin: true, status: "ACTIVE" } }))
         )
           return json({}, 403);
         await tx.supervision.upsert({
@@ -172,17 +174,14 @@ async function handle(req: Request) {
         return json({});
       }
       if (b.action === "export") {
-        if (
-          !isAdmin ||
-          !Array.isArray(b.scope) ||
-          !b.scope.every((x) => typeof x === "string")
-        )
-          return json({}, 403);
+        if (!isAdmin) return json({}, 403);
+        if (!Array.isArray(b.scope) || !b.scope.length || b.scope.length > 100 ||
+          !b.scope.every((value) => typeof value === "string" && value.length > 0 && value.length <= 100)) {
+          return json({}, 400);
+        }
         const ids = [...new Set<string>(b.scope)];
-        const count = await tx.supervision.count({
-          where: { adminId: id, active: true, studentId: { in: ids } },
-        });
-        if (count !== ids.length) return json({}, 403);
+        if (!await lockSupervision(tx, id, ids)) return json({}, 403);
+        const csv = await createSupervisionReport(tx, id, ids);
         await tx.adminEvent.create({
           data: {
             actor: id,
@@ -191,7 +190,13 @@ async function handle(req: Request) {
             reference: JSON.stringify(ids),
           },
         });
-        return json({});
+        return new Response(csv, {
+          headers: {
+            "Content-Type": "text/csv; charset=utf-8",
+            "Content-Disposition": 'attachment; filename="qarjy-report.csv"',
+            "Cache-Control": "private, no-store",
+          },
+        });
       }
       const locked = await tx.$queryRaw<
         { active: boolean }[]
@@ -278,9 +283,17 @@ export async function GET(req: Request) {
     try {
       return await handle(req);
     } catch (error) {
-      if (!(error instanceof Error) || !/timeout exceeded when trying to connect/i.test(error.message)) throw error;
+      if (!(error instanceof Error) || !/timeout exceeded when trying to connect/i.test(error.message)) {
+        return json({ error: "serverUnavailable" }, 503);
+      }
       if (attempt || req.signal.aborted) return json({ error: "serverUnavailable" }, 503);
     }
   }
 }
-export { handle as POST };
+export async function POST(req: Request) {
+  try {
+    return await handle(req);
+  } catch {
+    return json({ error: "serverUnavailable" }, 503);
+  }
+}

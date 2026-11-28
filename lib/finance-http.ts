@@ -10,11 +10,19 @@ export function json(body: object, status = 200, cookie?: string) {
   return Response.json(body, { status, headers });
 }
 
+const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
 function siteOrigin(request: Request) {
-  if (process.env.QARJY_ORIGIN) return new URL(process.env.QARJY_ORIGIN).origin;
+  const configured = process.env.QARJY_ORIGIN;
   const requestUrl = new URL(request.url);
   const host = request.headers.get("host") ?? requestUrl.host;
-  return new URL(`${requestUrl.protocol}//${host}`).origin;
+  const site = new URL(configured ?? `${requestUrl.protocol}//${host}`);
+  if (site.protocol !== "https:" && site.protocol !== "http:") throw new Error("Invalid site origin");
+  if (process.env.NODE_ENV === "production" && !loopbackHosts.has(site.hostname) &&
+      (!configured || site.protocol !== "https:")) {
+    throw new Error("A trusted HTTPS origin is required");
+  }
+  return site.origin;
 }
 
 export function sameOrigin(request: Request): boolean {
@@ -23,9 +31,8 @@ export function sameOrigin(request: Request): boolean {
     const configured = new URL(siteOrigin(request));
     if (origin === configured.origin) return true;
     if (!origin || configured.protocol !== "http:") return false;
-    const local = new Set(["localhost", "127.0.0.1"]);
     const incoming = new URL(origin);
-    return local.has(configured.hostname) && local.has(incoming.hostname)
+    return loopbackHosts.has(configured.hostname) && loopbackHosts.has(incoming.hostname)
       && incoming.protocol === configured.protocol && incoming.port === configured.port
       && incoming.host === request.headers.get("host") && incoming.origin === origin;
   } catch {
@@ -113,8 +120,7 @@ export async function authenticate(request: Request, register: boolean) {
     if (!user) return json({ error: register ? "authTaken" : "authInvalid" }, register ? 409 : 401);
     const { getPrisma } = await import("./prisma.ts");
     if (!await getPrisma().user.count({ where: { id: user.id, status: "ACTIVE" } })) return json({ error: "accountInactive" }, 403);
-    const token = await store.createSession(user.id);
-    await store.logout(getToken(request));
+    const token = await store.createSession(user.id, getToken(request));
     return json({ user }, register ? 201 : 200, sessionCookie(request, token));
   } catch (error) {
     if (register && error && typeof error === "object" && "code" in error && error.code === "P2002") return json({ error: "authTaken" }, 409);

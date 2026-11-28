@@ -119,6 +119,7 @@ export function LearningWorkspace({ admin, view, consentIds, initialScope }: {
   const people = [...(data?.people ?? [])];
   if (data?.demo) people.push({ id: "demo", fullName: "Айша Демо", username: "demo-qarjy", status: "DEMO", createdAt: data.demo.createdAt });
   const tasks = data?.tasks ?? [];
+  const eligible = people.filter((person) => person.status === "DEMO" || consentIds.has(person.id));
   const peopleById = new Map(people.map((person) => [personKey(person), person]));
   const profile = peopleById.get(detail);
   const completed = tasks.filter((task) => task.completed).length;
@@ -217,8 +218,8 @@ export function LearningWorkspace({ admin, view, consentIds, initialScope }: {
         <header className="learning-section-head"><h3>{admin ? "Барлық тапсырмалар" : "Менің тапсырмаларым"}</h3><span className="learning-pill">{shown.length} / {tasks.length}</span></header>
         <div className="form-stack learning-filters">
           <label>Мәтін бойынша іздеу<input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Тапсырма мәтінін енгізіңіз" /></label>
-          {admin && <button className="button button-primary learning-add" type="button" disabled={!people.length || busy}
-            onClick={() => { setError(""); setDraft(freshDraft(data.demo ? null : people[0].id)); }}>+ Тапсырма қосу</button>}
+          {admin && <button className="button button-primary learning-add" type="button" disabled={!eligible.length || busy}
+            onClick={() => { setError(""); setDraft(freshDraft(data.demo ? null : eligible[0].id)); }}>+ Тапсырма қосу</button>}
           <SortSelect value={sort} change={setSort} />
           {admin && <label>Пайдаланушы<select value={assignee} onChange={(event) => setAssignee(event.target.value)}>
             <option value="">Барлық пайдаланушылар</option>
@@ -249,7 +250,7 @@ export function LearningWorkspace({ admin, view, consentIds, initialScope }: {
         <section className="learning-list-panel">
           <header className="learning-section-head">
             <h3>Пайдаланушы тапсырмалары</h3>
-            <button className="button button-primary" type="button" disabled={busy}
+            <button className="button button-primary" type="button" disabled={busy || (profile.status !== "DEMO" && !consentIds.has(profile.id))}
               onClick={() => { setError(""); setDraft(freshDraft(profile.status === "DEMO" ? null : profile.id)); }}>+ Тапсырма қосу</button>
           </header>
           <div className="form-stack"><SortSelect value={detailSort} change={setDetailSort} /></div>
@@ -268,7 +269,7 @@ export function LearningWorkspace({ admin, view, consentIds, initialScope }: {
         <label>Пайдаланушы<select value={assigneeKey(draft.assigneeId)} onChange={(event) => {
           const person = peopleById.get(event.target.value);
           if (person) setDraft({ ...draft, assigneeId: person.status === "DEMO" ? null : person.id });
-        }}>{people.map((person) => <option value={personKey(person)} key={personKey(person)}>{named(person)} (@{person.username})</option>)}</select></label>
+        }}>{eligible.map((person) => <option value={personKey(person)} key={personKey(person)}>{named(person)} (@{person.username})</option>)}</select></label>
         <label>Мәртебе<select value={String(draft.completed)} onChange={(event) => setDraft({ ...draft, completed: event.target.value === "true" })}>
           <option value="false">Орындалмады</option><option value="true">Орындалды</option>
         </select></label>

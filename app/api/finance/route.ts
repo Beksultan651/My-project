@@ -2,7 +2,7 @@ import { stat } from "node:fs/promises";
 import { getFinanceAccountDb } from "@/lib/finance-postgres";
 import { allowAttempt, getToken, json, readJson, sameOrigin, verifyLegacyKey } from "@/lib/finance-http";
 import { isFinanceData } from "@/lib/finance-storage";
-import { readServerFinance, serverFinancePath } from "@/lib/server-finance";
+import { legacyFileLimit, readServerFinance, serverFinancePath } from "@/lib/server-finance";
 
 
 export async function GET(request: Request) {
@@ -14,7 +14,7 @@ export async function GET(request: Request) {
     const record = await store.read(user.id);
     if (record.version !== 0 && !isFinanceData(record.data)) return json({ error: "serverUnavailable" }, 500);
     const legacyAvailable = record.version === 0 && (process.env.FINANCE_API_KEY?.length ?? 0) >= 32 &&
-      await stat(/*turbopackIgnore: true*/ serverFinancePath).then(file => file.isFile(), () => false);
+      await stat(/*turbopackIgnore: true*/ serverFinancePath).then(file => file.isFile() && file.size <= legacyFileLimit, () => false);
     return json({ user, ...record, legacyAvailable });
   } catch {
     return json({ error: "serverUnavailable" }, 500);

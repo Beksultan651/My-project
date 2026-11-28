@@ -29,7 +29,8 @@ test("supervision permission, virtual grants, audit trail and conversations", as
       },
       body: body && JSON.stringify(body),
     });
-    return { status: response.status, data: await response.json() };
+    const type = response.headers.get("content-type");
+    return { status: response.status, data: type?.startsWith("text/csv") ? await response.text() : await response.json(), type };
   }
   try {
     const admin = await fixture(true),
@@ -45,6 +46,8 @@ test("supervision permission, virtual grants, audit trail and conversations", as
       amount: "125.75",
     };
     assert.equal((await call(admin, grant)).status, 403);
+    const report = { action: "export", peer: "", scope: [user.id] };
+    assert.equal((await call(admin, report)).status, 403);
     assert.equal(
       (await call(user, { action: "permission", peer: admin.id, active: true }))
         .status,
@@ -58,6 +61,10 @@ test("supervision permission, virtual grants, audit trail and conversations", as
     );
     assert.equal((await call(admin, { ...grant, amount: "99" })).status, 409);
     assert.equal((await call(user)).data.rows[0].grants[0].amount, 12575);
+    const exported = await call(admin, report);
+    assert.equal(exported.status, 200);
+    assert.match(exported.type, /^text\/csv/);
+    assert.match(exported.data, /125\.75;0\.00;125\.75/);
     assert.equal((await call(other)).data.rows[0].grants.length, 0);
     assert.equal(
       (
@@ -94,6 +101,7 @@ test("supervision permission, virtual grants, audit trail and conversations", as
     );
     assert.equal((await call(admin)).data.rows.length, 0);
     assert.equal((await call(admin, grant)).status, 403);
+    assert.equal((await call(admin, report)).status, 403);
     assert.equal(
       await db.adminEvent.count({
         where: { actor: admin.id, action: "grant" },

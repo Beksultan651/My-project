@@ -11,6 +11,9 @@ export const instant = false;
 
 export const metadata: Metadata = {
   applicationName: "qarjy.",
+  title: "qarjy. — Қаржылық сауаттылық",
+  description: "Кіріс, шығыс, бюджет пен жинақты есепке алуға арналған оқу қолданбасы.",
+  robots: { index: false, follow: false },
   icons: { icon: "/icon.svg" },
 };
 

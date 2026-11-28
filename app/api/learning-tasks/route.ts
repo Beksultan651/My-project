@@ -2,6 +2,7 @@ import { getToken, json, readJson, sameOrigin } from "@/lib/finance-http";
 import { getFinanceAccountDb } from "@/lib/finance-postgres";
 import { getPrisma } from "@/lib/prisma";
 import { createLearningDemo } from "@/lib/learning-demo";
+import { lockSupervision } from "@/lib/supervision-access";
 
 const taskSelect = { id: true, assigneeId: true, body: true, completed: true, createdAt: true } as const;
 
@@ -19,7 +20,13 @@ async function handle(request: Request) {
 
   if (method === "GET") {
     const taskQuery = db.learningTask.findMany({
-      where: isAdmin ? { adminId: actor } : { assigneeId: actor },
+      where: isAdmin ? {
+        adminId: actor,
+        OR: [
+          { assigneeId: null },
+          { assignee: { studentLinks: { some: { adminId: actor, active: true } } } },
+        ],
+      } : { assigneeId: actor },
       select: taskSelect,
       orderBy: [{ createdAt: "desc" }, { id: "asc" }],
     });
@@ -57,8 +64,9 @@ async function handle(request: Request) {
   if (method !== "POST" && !id) return json({}, 400);
   if (method === "DELETE" || (method === "PATCH" && body.action === "complete")) {
     return db.$transaction(async (tx) => {
-      const task = await tx.learningTask.findFirst({ where: { id, adminId: actor }, select: { assigneeId: true } });
+      const [task] = await tx.$queryRaw<{ assigneeId: string | null }[]>`SELECT "assigneeId" FROM "LearningTask" WHERE id = ${id} AND "adminId" = ${actor} FOR UPDATE`;
       if (!task) return json({}, 404);
+      if (task.assigneeId && !await lockSupervision(tx, actor, [task.assigneeId])) return json({}, 403);
       if (method === "DELETE") {
         await tx.learningTask.delete({ where: { id, adminId: actor } });
       } else {
@@ -80,10 +88,13 @@ async function handle(request: Request) {
   }
 
   return db.$transaction(async (tx) => {
-    const allowed = assigneeId === null
-      ? await tx.learningDemoProfile.count({ where: { adminId: actor } })
-      : await tx.user.count({ where: { id: assigneeId, isAdmin: false } });
-    if (!allowed) return json({}, 404);
+    const previous = method === "PATCH"
+      ? (await tx.$queryRaw<{ assigneeId: string | null }[]>`SELECT "assigneeId" FROM "LearningTask" WHERE id = ${id} AND "adminId" = ${actor} FOR UPDATE`)[0]
+      : null;
+    if (method === "PATCH" && !previous) return json({}, 404);
+    const relevant = [...new Set([previous?.assigneeId, assigneeId])].filter((value): value is string => typeof value === "string");
+    if (!await lockSupervision(tx, actor, relevant)) return json({}, 403);
+    if (assigneeId === null && !await tx.learningDemoProfile.count({ where: { adminId: actor } })) return json({}, 404);
 
     const fields = { body: title, assigneeId, completed };
     const task = method === "POST"
