@@ -3,7 +3,7 @@ import { csvDocument } from "./csv.ts";
 
 export async function createSupervisionReport(tx: Prisma.TransactionClient, actor: string, ids: string[]) {
   const users = await tx.user.findMany({
-    where: { id: { in: ids }, isAdmin: false },
+    where: { id: { in: ids }, role: "STUDENT" },
     orderBy: { username: "asc" },
     select: { id: true, username: true },
   });

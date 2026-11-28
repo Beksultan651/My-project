@@ -74,14 +74,13 @@ async function readError(response: Response, fallback: MessageKey): Promise<Mess
   return responseErrors.find(error => error === body?.error) ?? fallback;
 }
 
-function authenticate(mode: "login" | "register", username: string, password: string, registration?: { fullName: string; email: string; invitation: string }) {
+function authenticate(mode: "login" | "register", username: string, password: string) {
   return enqueue(async (): Promise<MessageKey | null> => {
     try {
       const response = await fetch(`/api/auth/${mode}`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password, ...registration }),
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password }),
       });
       if (!response.ok) return readError(response, "authError");
-      if (response.status === 202) return "registrationPending";
       return await refresh() ? null : "authError";
     } catch {
       return "authError";

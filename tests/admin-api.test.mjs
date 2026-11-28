@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { createPrisma } from "../lib/prisma.ts";
 import { FinancePostgres } from "../lib/finance-postgres.ts";
 
-test("invitation, registration, lifecycle, filtering and session revocation", async () => {
+test("open registration, administrator roles, lifecycle and session revocation", async () => {
   const url = process.env.TEST_DATABASE_URL, origin = process.env.TEST_APP_ORIGIN;
   assert.ok(url && origin);
   assert.equal(new URL(url).hostname, "127.0.0.1");
@@ -22,25 +22,23 @@ test("invitation, registration, lifecycle, filtering and session revocation", as
   const api = "admin/accounts";
   try {
     admin = await store.register("qa-" + randomUUID(), password);
-    await db.user.update({where:{id:admin.id},data:{isAdmin:true}});
+    await db.user.update({where:{id:admin.id},data:{isAdmin:true,role:"ADMIN"}});
     const [login,, adminCookie] = await request("auth/login","POST",{username:admin.username,password});
     assert.equal(login,200);
-    const [created,{code}] = await request(api,"POST",{days:3},adminCookie);
-    assert.equal(created,201);
-    const profile = {username:name,password,fullName:"Тест қолданушы",email:name+"@example.test",invitation:code};
-    const [registered,, pendingCookie] = await request("auth/register","POST",profile);
-    assert.equal(registered,202);
-    assert.equal(pendingCookie,undefined);
-    assert.equal((await request("auth/register","POST",{...profile,username:name+"x"}))[0],400);
-    assert.equal((await request("auth/login","POST",profile))[0],403);
-    const [found,{items,total}] = await request(api+"?status=PENDING&role=user&sort=name&q="+name,"GET",null,adminCookie);
+    const profile = { username: name, password };
+    const [registered,, openSession] = await request("auth/register", "POST", profile);
+    assert.equal(registered, 201);
+    assert.ok(openSession);
+    assert.equal((await request("finance", "GET", null, openSession))[0], 200);
+    assert.equal((await request("auth/register", "POST", profile))[0], 409);
+    assert.equal((await request("auth/register", "POST", {...profile, role: "ADMIN"}))[0], 400);
+    const [found,{items,total}] = await request(api+"?status=ACTIVE&role=user&sort=name&q="+name,"GET",null,adminCookie);
     assert.equal(found,200);
     assert.equal(total,1);
     const {id}=items[0];
     assert.equal((await request(api+"?page=2&q="+name,"GET",null,adminCookie))[1].items.length,0);
     assert.equal((await request(api,"PATCH",{id:admin.id,status:"BLOCKED"},adminCookie))[0],403);
-    assert.equal((await request(api,"PATCH",{id,status:"ACTIVE"},adminCookie))[0],200);
-    const [active,,cookie] = await request("auth/login","POST",profile);
+    const [active,,cookie] = await request("auth/login","POST",profile,openSession);
     assert.equal(active,200);
     assert.equal((await request(api+"?view=overview","GET",null,adminCookie))[0],200);
     const content = "admin/content";

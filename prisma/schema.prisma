@@ -43,6 +43,13 @@ model Invitation {
 }
 
 model User {
+  role       UserRole @default(STUDENT)
+  isDemo     Boolean @default(false)
+  lastSeenAt DateTime?
+  progress   LessonProgress[]
+  simAccount SimAccount?
+  @@index([role, isDemo])
+  @@index([lastSeenAt])
   status AccountStatus @default(ACTIVE)
   fullName String?
   email String? @unique
@@ -244,9 +251,162 @@ model LearningTask {
   completed  Boolean  @default(false)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
+  dueAt      DateTime?
   admin      User     @relation("LearningTaskAuthor", fields: [adminId], references: [id], onDelete: Cascade)
   assignee   User?    @relation("LearningTaskAssignee", fields: [assigneeId], references: [id], onDelete: Cascade)
 
   @@index([adminId, createdAt])
   @@index([assigneeId, createdAt])
+}
+
+enum UserRole {
+  STUDENT
+  ADMIN
+}
+
+model Track {
+  id        String @id
+  slug      String @unique
+  title     Json
+  position  Int @default(0)
+  isBonus   Boolean @default(false)
+  published Boolean @default(false)
+  modules   CourseModule[]
+}
+
+model CourseModule {
+  id       String @id
+  trackId  String
+  title    Json
+  position Int @default(0)
+  track    Track @relation(fields: [trackId], references: [id], onDelete: Restrict)
+  lessons  Lesson[]
+  @@index([trackId, position])
+}
+
+model Lesson {
+  id           String @id
+  moduleId     String
+  slug         String @unique
+  title        Json
+  position     Int @default(0)
+  contentKk    String
+  contentRu    String
+  contentEn    String
+  sourceUrl    String?
+  lastReviewed String?
+  published    Boolean @default(false)
+  module       CourseModule @relation(fields: [moduleId], references: [id], onDelete: Restrict)
+  quiz         Quiz?
+  progress     LessonProgress[]
+  @@index([moduleId, position])
+}
+
+model Quiz {
+  lessonId String @id
+  lesson   Lesson @relation(fields: [lessonId], references: [id], onDelete: Restrict)
+  questions QuizQuestion[]
+}
+
+model QuizQuestion {
+  id          String @id
+  quizId      String
+  position    Int @default(0)
+  prompt      Json
+  choices     Json
+  correct     Int
+  explanation Json
+  quiz        Quiz @relation(fields: [quizId], references: [lessonId], onDelete: Restrict)
+  @@index([quizId, position])
+}
+
+model LessonProgress {
+  userId      String
+  lessonId    String
+  completedAt DateTime @default(now())
+  score       Int
+  learner     User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lesson      Lesson @relation(fields: [lessonId], references: [id], onDelete: Restrict)
+  @@id([userId, lessonId])
+  @@index([lessonId])
+}
+
+
+enum InstrumentKind {
+  STOCK
+  BOND
+}
+model Instrument {
+  symbol String @id
+  name String
+  kind InstrumentKind
+  sector String
+  basePrice BigInt
+  seed Int
+  driftBps Int
+  swingBps Int
+  couponBps Int @default(0)
+  yieldBps Int @default(0)
+  maturityMonth Int @default(0)
+  enabled Boolean @default(true)
+  positions SimPosition[]
+  orders SimOrder[]
+  payments SimPayment[]
+}
+model SimAccount {
+  userId String @id
+  cash BigInt
+  startingCash BigInt
+  learner User @relation(fields:[userId], references:[id], onDelete:Cascade)
+  positions SimPosition[]
+  orders SimOrder[]
+  payments SimPayment[]
+}
+model SimPosition {
+  userId String
+  symbol String
+  quantity Int
+  cost BigInt
+  settledPeriod Int
+  account SimAccount @relation(fields:[userId], references:[userId], onDelete:Cascade)
+  instrument Instrument @relation(fields:[symbol], references:[symbol], onDelete:Restrict)
+  @@id([userId,symbol])
+}
+model SimOrder {
+  userId String
+  id String
+  symbol String
+  isBuy Boolean
+  quantity Int
+  price BigInt
+  fee BigInt
+  createdAt DateTime @default(now())
+  account SimAccount @relation(fields:[userId], references:[userId], onDelete:Cascade)
+  instrument Instrument @relation(fields:[symbol], references:[symbol], onDelete:Restrict)
+  @@id([userId,id])
+  @@index([userId,createdAt])
+}
+model SimPayment {
+  userId String
+  symbol String
+  period Int
+  amount BigInt
+  principal Boolean
+  account SimAccount @relation(fields:[userId], references:[userId], onDelete:Cascade)
+  instrument Instrument @relation(fields:[symbol], references:[symbol], onDelete:Restrict)
+  @@id([userId,symbol,period])
+}
+model SimSettings {
+  id Int @id
+  initialCash BigInt
+  feeBps Int
+}
+model Scenario {
+  id String @id
+  name String
+  startsAt DateTime
+  endsAt DateTime
+  stockBps Int
+  yieldBps Int
+  @@index([startsAt,endsAt])
 }

@@ -74,9 +74,28 @@ export class FinancePostgres {
     return count ? { id, username } : null;
   }
 
+  async registerAndSignIn(username: string, password: string, previousToken?: string) {
+    const salt = randomBytes(16).toString("hex");
+    const hash = (await derive(password, salt)).toString("hex");
+    const token = randomBytes(32).toString("base64url");
+    const id = randomUUID();
+    return this.db.$transaction(async tx => {
+      const now = new Date();
+      const { count } = await tx.user.createMany({
+        data: { id, username, salt, hash, createdAt: now, lastSeenAt: now }, skipDuplicates: true,
+      });
+      if (!count) return null;
+      if (previousToken && /^[\w-]{43}$/.test(previousToken)) {
+        await tx.session.deleteMany({ where: { tokenHash: tokenHash(previousToken) } });
+      }
+      await tx.session.create({ data: { tokenHash: tokenHash(token), userId: id, expires: BigInt(now.getTime() + SESSION_SECONDS * 1000) } });
+      return { user: { id, username }, token };
+    });
+  }
+
   private async verifyLogin(username: string, password: string) {
     const row = await this.db.user.findUnique({
-      where: { username }, select: { id: true, username: true, salt: true, hash: true, status: true },
+      where: { username }, select: { id: true, username: true, salt: true, hash: true, status: true, isDemo: true },
     });
     const digest = await derive(password, row?.salt ?? dummySalt);
     const expected = row ? Buffer.from(row.hash, "hex") : Buffer.alloc(64);
@@ -91,7 +110,7 @@ export class FinancePostgres {
   async signIn(username: string, password: string, previousToken?: string) {
     const row = await this.verifyLogin(username, password);
     if (!row) return { error: "authInvalid", status: 401 } as const;
-    if (row.status !== "ACTIVE") return { error: "accountInactive", status: 403 } as const;
+    if (row.status !== "ACTIVE" || row.isDemo) return { error: "accountInactive", status: 403 } as const;
     const token = await this.createSession(row.id, previousToken, row.hash);
     return { user: { id: row.id, username: row.username }, token };
   }
@@ -100,8 +119,9 @@ export class FinancePostgres {
     const token = randomBytes(32).toString("base64url");
     const now = Date.now();
     const created = await this.db.$transaction(async tx => {
-      const [active] = await tx.$queryRaw<{ hash: string }[]>`SELECT hash FROM users WHERE id = ${userId} AND status = 'ACTIVE' FOR UPDATE`;
+      const [active] = await tx.$queryRaw<{ hash: string }[]>`SELECT hash FROM users WHERE id = ${userId} AND status = 'ACTIVE' AND NOT "isDemo" FOR UPDATE`;
       if (!active || (verifiedHash !== undefined && active.hash !== verifiedHash)) return false;
+      await tx.user.update({ where: { id: userId }, data: { lastSeenAt: new Date(now) } });
       await tx.session.deleteMany({ where: { userId, expires: { lte: BigInt(now) } } });
       if (previousToken && /^[\w-]{43}$/.test(previousToken)) {
         await tx.session.deleteMany({ where: { tokenHash: tokenHash(previousToken) } });
@@ -116,7 +136,7 @@ export class FinancePostgres {
   async session(token?: string): Promise<FinanceUser | null> {
     if (!token || !/^[\w-]{43}$/.test(token)) return null;
     const row = await this.db.session.findUnique({
-      where: { tokenHash: tokenHash(token), expires: { gt: BigInt(Date.now()) }, user: { status: "ACTIVE" } },
+      where: { tokenHash: tokenHash(token), expires: { gt: BigInt(Date.now()) }, user: { status: "ACTIVE", isDemo: false } },
       select: { user: { select: { id: true, username: true } } },
     });
     return row?.user ?? null;

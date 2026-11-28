@@ -4,7 +4,7 @@ import { getPrisma } from "@/lib/prisma";
 import { createLearningDemo } from "@/lib/learning-demo";
 import { lockSupervision } from "@/lib/supervision-access";
 
-const taskSelect = { id: true, assigneeId: true, body: true, completed: true, createdAt: true } as const;
+const taskSelect = { id: true, assigneeId: true, body: true, completed: true, dueAt: true, createdAt: true } as const;
 
 async function handle(request: Request) {
   const method = request.method;
@@ -16,7 +16,7 @@ async function handle(request: Request) {
   if (!viewer) return json({}, 401);
   const db = getPrisma();
   const actor = viewer.id;
-  const isAdmin = !!await db.user.count({ where: { id: actor, isAdmin: true, status: "ACTIVE" } });
+  const isAdmin = !!await db.user.count({ where: { id: actor, role: "ADMIN", status: "ACTIVE" } });
 
   if (method === "GET") {
     const taskQuery = db.learningTask.findMany({
@@ -24,6 +24,7 @@ async function handle(request: Request) {
         adminId: actor,
         OR: [
           { assigneeId: null },
+          { assignee: { isDemo: true } },
           { assignee: { studentLinks: { some: { adminId: actor, active: true } } } },
         ],
       } : { assigneeId: actor },
@@ -35,7 +36,7 @@ async function handle(request: Request) {
     const [tasks, people, demo] = await Promise.all([
       taskQuery,
       db.user.findMany({
-        where: { isAdmin: false },
+        where: { role: "STUDENT" },
         select: { id: true, username: true, fullName: true, status: true, createdAt: true },
         orderBy: { username: "asc" },
       }),
@@ -66,7 +67,8 @@ async function handle(request: Request) {
     return db.$transaction(async (tx) => {
       const [task] = await tx.$queryRaw<{ assigneeId: string | null }[]>`SELECT "assigneeId" FROM "LearningTask" WHERE id = ${id} AND "adminId" = ${actor} FOR UPDATE`;
       if (!task) return json({}, 404);
-      if (task.assigneeId && !await lockSupervision(tx, actor, [task.assigneeId])) return json({}, 403);
+      if (task.assigneeId && !await tx.user.count({ where: { id: task.assigneeId, isDemo: true, role: "STUDENT" } }) &&
+          !await lockSupervision(tx, actor, [task.assigneeId])) return json({}, 403);
       if (method === "DELETE") {
         await tx.learningTask.delete({ where: { id, adminId: actor } });
       } else {
@@ -93,10 +95,14 @@ async function handle(request: Request) {
       : null;
     if (method === "PATCH" && !previous) return json({}, 404);
     const relevant = [...new Set([previous?.assigneeId, assigneeId])].filter((value): value is string => typeof value === "string");
-    if (!await lockSupervision(tx, actor, relevant)) return json({}, 403);
+    const demos = await tx.user.findMany({ where: { id: { in: relevant }, isDemo: true, role: "STUDENT" }, select: { id: true } });
+    if (!await lockSupervision(tx, actor, relevant.filter(id => !demos.some(demo => demo.id === id)))) return json({}, 403);
     if (assigneeId === null && !await tx.learningDemoProfile.count({ where: { adminId: actor } })) return json({}, 404);
 
-    const fields = { body: title, assigneeId, completed };
+    const dueAt = body.dueAt === undefined ? undefined : body.dueAt === null ? null :
+      typeof body.dueAt === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.dueAt) ? new Date(body.dueAt + "T12:00:00Z") : NaN;
+    if (typeof dueAt === "number" || (dueAt instanceof Date && (!Number.isFinite(dueAt.getTime()) || dueAt.toISOString().slice(0,10) !== body.dueAt))) return json({},400);
+    const fields = { body: title, assigneeId, completed, dueAt };
     const task = method === "POST"
       ? await tx.learningTask.create({ data: { ...fields, adminId: actor }, select: { id: true } })
       : await tx.learningTask.update({ where: { id, adminId: actor }, data: fields, select: { id: true } });

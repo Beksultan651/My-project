@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 
@@ -13,15 +13,13 @@ function fixture(mode, data) {
   return JSON.parse(child.stdout);
 }
 
-test("invitation, registration, finance records, dashboard and logout", async ({ page }) => {
+test("open registration, finance records, dashboard and logout", async ({ page }) => {
   const origin = new URL(process.env.TEST_APP_ORIGIN);
   const url = new URL(process.env.TEST_DATABASE_URL);
   expect(origin.hostname).toBe("127.0.0.1");
   expect(url.hostname).toBe("127.0.0.1");
   const username = "qa-" + randomUUID();
   const password = randomUUID();
-  const code = randomBytes(24).toString("base64url");
-  const { adminId } = fixture("setup", { code });
   try {
 
     await page.goto("/");
@@ -29,18 +27,9 @@ test("invitation, registration, finance records, dashboard and logout", async ({
     await page.locator('input[name="username"]').fill(username);
     await page.locator('input[name="password"]').fill(password);
     await page.locator('input[name="confirm"]').fill(password);
-    await page.locator('input[name="fullName"]').fill("Сынақ қолданушысы");
-    await page.locator('input[name="email"]').fill(username + "@example.test");
-    await page.locator('input[name="invitation"]').fill(code);
     const registered = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/auth/register");
     await page.locator('button[type="submit"]').click();
-    expect((await registered).status()).toBe(202);
-    expect(fixture("approve", { username, adminId }).status).toBe(200);
-
-    await page.getByRole("button", { name: "Кіру", exact: true }).click();
-    await page.locator('input[name="username"]').fill(username);
-    await page.locator('input[name="password"]').fill(password);
-    await page.locator('button[type="submit"]').click();
+    expect((await registered).status()).toBe(201);
     await expect(page.locator("nav").first()).toBeVisible();
     await page.goto("/accounts");
     await page.getByRole("button", { name: "Шот қосу", exact: true }).click();
@@ -74,6 +63,6 @@ test("invitation, registration, finance records, dashboard and logout", async ({
     const after = await page.request.get("/api/finance");
     expect(after.status()).toBe(401);
   } finally {
-    fixture("cleanup", { username, adminId });
+    fixture("cleanup", { username });
   }
 });

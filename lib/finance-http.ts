@@ -103,7 +103,8 @@ export async function authenticate(request: Request, register: boolean) {
   const input = await readJson(request, 4096);
   const username = typeof input?.username === "string" ? input.username.trim().toLowerCase() : "";
   const password = input?.password;
-  if (!/^[a-z0-9_.-]{3,40}$/.test(username) ||
+  if (!input || Object.keys(input).some(key => key !== "username" && key !== "password") ||
+      !/^[a-z0-9_.-]{3,40}$/.test(username) ||
       typeof password !== "string" || password.length < 12 || password.length > 128) {
     return json({ error: "authFields" }, 400);
   }
@@ -112,9 +113,9 @@ export async function authenticate(request: Request, register: boolean) {
     const { getFinanceAccountDb } = await import("./finance-postgres.ts");
     const store = getFinanceAccountDb();
     if (register) {
-      const { requestRegistration } = await import("./invitations.ts");
-      const result = await requestRegistration(username, password, input ?? {});
-      return result === "registrationPending" ? json({ status: result }, 202) : json({ error: result }, 400);
+      const account = await store.registerAndSignIn(username, password, getToken(request));
+      if (!account) return json({ error: "authTaken" }, 409);
+      return json({ user: account.user }, 201, sessionCookie(request, account.token));
     }
     const signedIn = await store.signIn(username, password, getToken(request));
     if (signedIn.error) return json({ error: signedIn.error }, signedIn.status);

@@ -11,22 +11,22 @@ async function handle(req: Request) {
   const viewer = await getFinanceAccountDb().session(getToken(req));
   if (!viewer) return json({}, 401);
   const db = getPrisma();
-  const { isAdmin } = await db.user.findUniqueOrThrow({
-    where: { id: viewer.id },
-    select: { isAdmin: true },
+  const { role } = await db.user.findUniqueOrThrow({
+    where: { id: viewer.id }, select: { role: true },
   });
+  const isAdmin = role === "ADMIN";
   const id = viewer.id;
   if (req.method === "GET") {
     const admins = isAdmin
       ? []
       : await db.user.findMany({
-          where: { isAdmin: true },
+          where: { role: "ADMIN", status: "ACTIVE" },
           select: { id: true, username: true },
         });
     const users = await db.user.findMany({
       where: isAdmin
         ? {
-            isAdmin: false,
+            role: "STUDENT",
             studentLinks: { some: { active: true, adminId: id } },
           }
         : { id },
@@ -139,7 +139,7 @@ async function handle(req: Request) {
       },
     });
     const registered = isAdmin
-      ? await db.user.count({ where: { isAdmin: false } })
+      ? await db.user.count({ where: { role: "STUDENT" } })
       : 0;
     const consentEvents = isAdmin ? [] : await db.adminEvent.findMany({
       where: { student: id, actor: id, action: { in: ["allow", "revoke"] } },
@@ -161,7 +161,7 @@ async function handle(req: Request) {
         if (
           isAdmin ||
           typeof b.active !== "boolean" ||
-          !(await tx.user.count({ where: { id: adminId, isAdmin: true, status: "ACTIVE" } }))
+          !(await tx.user.count({ where: { id: adminId, role: "ADMIN", status: "ACTIVE" } }))
         )
           return json({}, 403);
         await tx.supervision.upsert({

@@ -7,7 +7,8 @@ async function handle(request: Request) {
   const viewer = await getFinanceAccountDb().session(getToken(request));
   if (!viewer) return json({}, 401);
   const db = getPrisma();
-  const { isAdmin } = await db.user.findUniqueOrThrow({ where: { id: viewer.id }, select: { isAdmin: true } });
+  const { role } = await db.user.findUniqueOrThrow({ where: { id: viewer.id }, select: { role: true } });
+  const isAdmin = role === "ADMIN";
   if (request.method === "GET") {
     const complaints = await db.complaint.findMany({
       where: isAdmin ? {} : { userId: viewer.id },

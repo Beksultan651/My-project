@@ -93,7 +93,7 @@ test("finance API keeps each resource private and rejects expired or logged-out 
     assert.ok(globalSignOut.headers.get("set-cookie")?.includes("Max-Age=0"));
     assert.equal((await request("/api/finance", replacement)).status, 401);
     const admin = await fixture();
-    await db.user.update({ where: { id: admin.id }, data: { isAdmin: true } });
+    await db.user.update({ where: { id: admin.id }, data: { isAdmin: true, role: "ADMIN" } });
     const report = await store.createSession(b.id);
     assert.equal((await request("/api/complaints", report, "POST", { message: "Isolated review fixture", reviewed: true })).status, 400);
     assert.equal((await request("/api/complaints", report, "POST", { message: "Isolated review fixture" })).status, 201);

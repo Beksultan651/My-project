@@ -16,7 +16,7 @@ test("learning profiles, task CRUD, ownership and completion", async () => {
   async function fixture(isAdmin) {
     const user = await store.register("qa-" + randomUUID(), randomUUID());
     ids.push(user.id);
-    if (isAdmin) await db.user.update({ where: { id: user.id }, data: { isAdmin } });
+    if (isAdmin) await db.user.update({ where: { id: user.id }, data: { isAdmin, role: "ADMIN" } });
     return { ...user, token: await store.createSession(user.id) };
   }
 

@@ -13,6 +13,7 @@
     "test:db": "node --test tests/postgres.test.mjs",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
+    "admin:create": "node scripts/create-admin.ts",
     "db:check": "node scripts/check-postgres.ts",
     "db:import-sqlite": "node scripts/import-sqlite.ts",
     "typecheck": "tsc --noEmit",

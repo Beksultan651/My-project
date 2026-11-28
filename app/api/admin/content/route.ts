@@ -13,7 +13,7 @@ async function handle(request: Request) {
     const viewer = await getFinanceAccountDb().session(getToken(request));
     if (!viewer) return json({},401);
     const db = getPrisma();
-    if (!await db.user.count({where:{id:viewer.id,isAdmin:true,status:"ACTIVE"}})) return json({},403);
+    if (!await db.user.count({where:{id:viewer.id,role:"ADMIN",status:"ACTIVE"}})) return json({},403);
     if (request.method==="GET") return json({items:await db.adminContent.findMany({orderBy:{title:"asc"},take:1000})});
     const input = await readJson(request, 32768);
     if (!input) return json({},400);

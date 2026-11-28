@@ -16,7 +16,7 @@ test("supervision permission, virtual grants, audit trail and conversations", as
     const user = await store.register("qa-" + randomUUID(), randomUUID());
     ids.push(user.id);
     if (isAdmin)
-      await db.user.update({ where: { id: user.id }, data: { isAdmin } });
+      await db.user.update({ where: { id: user.id }, data: { isAdmin, role: "ADMIN" } });
     return { ...user, token: await store.createSession(user.id) };
   }
   async function call(user, body) {
