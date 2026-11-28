@@ -18,9 +18,10 @@ test("finance API keeps each resource private and rejects expired or logged-out 
 
   async function fixture() {
     const username = "qa-" + randomUUID();
-    const user = await store.register(username, randomUUID());
+    const password = randomUUID();
+    const user = await store.register(username, password);
     users.push(user.id);
-    return { ...user, token: await store.createSession(user.id) };
+    return { ...user, password, token: await store.createSession(user.id) };
   }
 
   function request(path, token, method = "GET", body, source = origin) {
@@ -65,12 +66,51 @@ test("finance API keeps each resource private and rejects expired or logged-out 
     assert.equal(await store.session(b.token), null);
     assert.equal((await request("/api/auth/logout", rotated, "POST")).status, 200);
     assert.equal((await request("/api/finance", rotated)).status, 401);
+
+    const firstDevice = await store.createSession(b.id);
+    const extraDevice = await store.createSession(b.id);
+    const browser = await request("/api/auth/sessions", firstDevice);
+    assert.equal(browser.status, 200);
+    const { items } = await browser.json();
+    assert.equal(items.length, 2);
+    assert.equal(items.filter((item) => item.current).length, 1);
+    assert.ok(items.every((item) => Object.keys(item).sort().join(",") === "current,expiresAt"));
+    const passwordChange = { currentPassword: b.password, newPassword: randomUUID() };
+    assert.equal((await request("/api/auth/sessions", firstDevice, "PATCH", { ...passwordChange, currentPassword: randomUUID() })).status, 403);
+    const changed = await request("/api/auth/sessions", firstDevice, "PATCH", passwordChange);
+    assert.equal(changed.status, 200);
+    const cookie = changed.headers.get("set-cookie");
+    assert.ok(cookie);
+    const replacement = cookie.split(";")[0].slice("qarjy_account=".length);
+    assert.equal(await store.session(firstDevice), null);
+    assert.equal(await store.session(extraDevice), null);
+    assert.equal((await request("/api/auth/login", "", "POST", { username: b.username, password: b.password })).status, 401);
+    assert.deepEqual(await store.login(b.username, passwordChange.newPassword), { id: b.id, username: b.username });
+    assert.equal((await request("/api/auth/sessions", replacement, "DELETE", undefined, "https://cross-origin.example.test")).status, 403);
+    const globalSignOut = await request("/api/auth/sessions", replacement, "DELETE");
+    assert.equal(globalSignOut.status, 200);
+    assert.ok(globalSignOut.headers.get("set-cookie")?.includes("Max-Age=0"));
+    assert.equal((await request("/api/finance", replacement)).status, 401);
+    const admin = await fixture();
+    await db.user.update({ where: { id: admin.id }, data: { isAdmin: true } });
+    const report = await store.createSession(b.id);
+    assert.equal((await request("/api/complaints", report, "POST", { message: "Isolated review fixture" })).status, 201);
+    const complaint = await db.complaint.findFirstOrThrow({ where: { userId: b.id } });
+    assert.equal((await request("/api/complaints", report, "PATCH", { id: complaint.id })).status, 403);
+    for (let i = 0; i < 2; i++) assert.equal((await request("/api/complaints", admin.token, "PATCH", { id: complaint.id })).status, 200);
+    assert.equal(await db.adminEvent.count({ where: { actor: admin.id, action: "complaint.review", reference: complaint.id } }), 1);
+
+    const invalidLogin = { username: "qa-" + randomUUID(), password: randomUUID() };
+    async function tryLogin() { return (await request("/api/auth/login", "", "POST", invalidLogin)).status; }
+    for (let i = 0; i < 8; i++) assert.equal(await tryLogin(), 401);
+    assert.equal(await tryLogin(), 429);
     const health = await request("/api/health", "");
     assert.equal(health.status, 200);
     assert.equal(health.headers.get("x-content-type-options"), "nosniff");
     assert.equal(health.headers.get("x-frame-options"), "DENY");
     assert.deepEqual(await health.json(), { status: "ok" });
   } finally {
+    await db.adminEvent.deleteMany({ where: { actor: { in: users } } });
     await db.user.deleteMany({ where: { id: { in: users } } });
     await db.$disconnect();
   }

@@ -9,29 +9,34 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test tests/backend.test.mjs tests/crud.test.mjs tests/finance.test.mjs tests/i18n.test.mjs tests/simulation.test.mjs",
+    "test": "node --test tests/backend.test.mjs tests/crud.test.mjs tests/finance.test.mjs tests/i18n.test.mjs tests/simulation.test.mjs tests/hardening.test.mjs",
     "test:db": "node --test tests/postgres.test.mjs",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
     "db:check": "node scripts/check-postgres.ts",
-    "db:import-sqlite": "node scripts/import-sqlite.ts"
+    "db:import-sqlite": "node scripts/import-sqlite.ts",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run db:generate && npm run lint && npm run typecheck && npm test && npm run build",
+    "test:api": "node --test --test-concurrency=1 tests/admin-api.test.mjs tests/finance-api.test.mjs tests/learning-tasks-api.test.mjs tests/supervision-api.test.mjs",
+    "test:e2e": "playwright test",
+    "test:coverage": "node --experimental-test-coverage --test-coverage-include=lib/*.ts --test tests/backend.test.mjs tests/crud.test.mjs tests/finance.test.mjs tests/i18n.test.mjs tests/simulation.test.mjs tests/hardening.test.mjs"
   },
   "dependencies": {
-    "@neon/config": "^1.14.8",
-    "@neon/env": "^2.1.11",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
-    "next": "^16.4.6",
+    "next": "16.4.6",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   },
   "devDependencies": {
+    "@neon/config": "^1.14.8",
+    "@playwright/test": "1.58.2",
     "@tailwindcss/turbopack": "^4",
-    "@types/node": "^20",
+    "@types/node": "24.19.4",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.4.2",
+    "eslint-config-next": "16.4.6",
     "prisma": "7.10.1",
     "tailwindcss": "^4",
     "typescript": "^5"
@@ -40,5 +45,8 @@
     "@prisma/config": {
       "effect": "3.22.5"
     }
+  },
+  "engines": {
+    "node": ">=24"
   }
 }

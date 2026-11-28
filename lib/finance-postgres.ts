@@ -74,20 +74,34 @@ export class FinancePostgres {
     return count ? { id, username } : null;
   }
 
-  async login(username: string, password: string): Promise<FinanceUser | null> {
-    const row = await this.db.user.findUnique({ where: { username } });
+  private async verifyLogin(username: string, password: string) {
+    const row = await this.db.user.findUnique({
+      where: { username }, select: { id: true, username: true, salt: true, hash: true, status: true },
+    });
     const digest = await derive(password, row?.salt ?? dummySalt);
     const expected = row ? Buffer.from(row.hash, "hex") : Buffer.alloc(64);
-    return expected.length === digest.length && timingSafeEqual(digest, expected) && row
-      ? { id: row.id, username: row.username } : null;
+    return expected.length === digest.length && timingSafeEqual(digest, expected) ? row : null;
   }
 
-  async createSession(userId: string, previousToken?: string) {
+  async login(username: string, password: string): Promise<FinanceUser | null> {
+    const row = await this.verifyLogin(username, password);
+    return row ? { id: row.id, username: row.username } : null;
+  }
+
+  async signIn(username: string, password: string, previousToken?: string) {
+    const row = await this.verifyLogin(username, password);
+    if (!row) return { error: "authInvalid", status: 401 } as const;
+    if (row.status !== "ACTIVE") return { error: "accountInactive", status: 403 } as const;
+    const token = await this.createSession(row.id, previousToken, row.hash);
+    return { user: { id: row.id, username: row.username }, token };
+  }
+
+  async createSession(userId: string, previousToken?: string, verifiedHash?: string) {
     const token = randomBytes(32).toString("base64url");
     const now = Date.now();
     const created = await this.db.$transaction(async tx => {
-      const active = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM users WHERE id = ${userId} AND status = 'ACTIVE' FOR UPDATE`;
-      if (!active.length) return false;
+      const [active] = await tx.$queryRaw<{ hash: string }[]>`SELECT hash FROM users WHERE id = ${userId} AND status = 'ACTIVE' FOR UPDATE`;
+      if (!active || (verifiedHash !== undefined && active.hash !== verifiedHash)) return false;
       await tx.session.deleteMany({ where: { userId, expires: { lte: BigInt(now) } } });
       if (previousToken && /^[\w-]{43}$/.test(previousToken)) {
         await tx.session.deleteMany({ where: { tokenHash: tokenHash(previousToken) } });

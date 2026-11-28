@@ -2,8 +2,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PageHeading } from "@/components/ui";
 import { LearningWorkspace } from "@/components/learning-workspace";
+import { useI18n } from "@/components/i18n-provider";
 import { createRecordId } from "@/lib/record-id";
 import { csvDocument } from "@/lib/csv";
+import { localToday as today } from "@/lib/finance";
 
 type Operation = {
   date: string;
@@ -28,6 +30,7 @@ type Payload = {
   isAdmin: boolean;
   admins: { id: string; username: string }[];
   rows: Row[];
+  consentEvents: { id: string; action: "allow" | "revoke"; reference: string; createdAt: string }[];
   messages: {
     id: string;
     studentId: string;
@@ -46,7 +49,6 @@ const sum = (rows: { amount: number }[]) =>
   rows.reduce((s, x) => s + x.amount, 0);
 const expenses = (r: Row) =>
   r.operations.filter((x) => x.type === "expense" && x.currency === "KZT");
-const today = () => new Date().toLocaleDateString("sv-SE");
 const panels = [
   "Шолу",
   "Пайдаланушылар",
@@ -66,6 +68,7 @@ function downloadReport(file: Blob) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 export default function SupervisionPage() {
+  const { t, locale } = useI18n();
   const [data, setData] = useState<Payload | null>(null),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
@@ -210,6 +213,8 @@ export default function SupervisionPage() {
       (m) => !m.readAt && m.fromAdmin !== admin,
     ).length;
   const linked = admin ? !!person : !!person?.permissions.includes(peer);
+  const recentConsent = data.consentEvents.find((event) => event.reference === peer && event.action === "allow");
+  const consentDate = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Almaty" });
   async function report(target: Row[]) {
     if (!target.length || inFlight.current) return;
     if (admin) {
@@ -371,11 +376,9 @@ export default function SupervisionPage() {
             </label>
           )}
           {!admin && peer && panel === "Шолу" && (
-            <div>
-              <p>
-                Рұқсат берген әкімші шот операцияларын, бюджет пен мақсаттарды
-                көріп, виртуалды қаражат және хабарлама жібере алады.
-              </p>
+            <div className="space-y-2">
+              <p>{t("consentScope")}</p>
+              {linked && recentConsent && <p>{t("consentSince", { date: consentDate.format(new Date(recentConsent.createdAt)) })}</p>}
               <button
                 className="button button-outline"
                 disabled={busy}
@@ -383,10 +386,20 @@ export default function SupervisionPage() {
                   void send({ action: "permission", peer, active: !linked })
                 }
               >
-                {linked ? "Рұқсатты қайтарып алу" : "Осы әкімшіге рұқсат беру"}
+                {t(linked ? "consentRevoke" : "consentGrant")}
               </button>
             </div>
           )}
+          {!admin && panel === "Шолу" && <details>
+            <summary>{t("consentHistory")}</summary>
+            {!data.consentEvents.length ? <p>{t("consentNoHistory")}</p> : <ul className="space-y-2">
+              {data.consentEvents.map((event) => <li key={event.id}>
+                {t(event.action === "allow" ? "consentGranted" : "consentRevoked")} · {consentDate.format(new Date(event.createdAt))}
+                {data.admins.find((candidate) => candidate.id === event.reference)?.username &&
+                  " · " + data.admins.find((candidate) => candidate.id === event.reference)?.username}
+              </li>)}
+            </ul>}
+          </details>}
           {admin && !rows.length && (
             <p>Сүзгіге сәйкес рұқсат берген пайдаланушылар жоқ.</p>
           )}

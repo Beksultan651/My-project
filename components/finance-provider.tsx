@@ -89,10 +89,12 @@ function authenticate(mode: "login" | "register", username: string, password: st
   });
 }
 
-function logout() {
+function logout(everywhere = false) {
   return enqueue(async () => {
     try {
-      const response = await fetch("/api/auth/logout", { method: "POST" });
+      const response = everywhere
+        ? await fetch("/api/auth/sessions", { method: "DELETE" })
+        : await fetch("/api/auth/logout", { method: "POST" });
       if (!response.ok) return false;
       publish({ ...initial, initialized: true });
       window.location.replace("/login");

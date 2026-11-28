@@ -100,6 +100,9 @@ test("supervision permission, virtual grants, audit trail and conversations", as
       200,
     );
     assert.equal((await call(admin)).data.rows.length, 0);
+    assert.deepEqual((await call(user)).data.consentEvents.map((event) => event.action), ["revoke", "allow"]);
+    assert.equal((await call(other)).data.consentEvents.length, 0);
+    assert.equal((await call(admin)).data.consentEvents.length, 0);
     assert.equal((await call(admin, grant)).status, 403);
     assert.equal((await call(admin, report)).status, 403);
     assert.equal(

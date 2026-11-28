@@ -12,6 +12,8 @@
 
 # testing
 /coverage
+/playwright-report/
+/test-results/
 
 # next.js
 /.next/
@@ -41,9 +43,11 @@ yarn-error.log*
 next-env.d.ts
 
 # local backend database
-/data/finance.json
-/data/*.sqlite
-/data/*.sqlite-*
+/data/
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
 !/.env.example
 /lib/generated/prisma/
 .neon

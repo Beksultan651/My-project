@@ -141,7 +141,13 @@ async function handle(req: Request) {
     const registered = isAdmin
       ? await db.user.count({ where: { isAdmin: false } })
       : 0;
-    return json({ registered, isAdmin, admins, rows, messages });
+    const consentEvents = isAdmin ? [] : await db.adminEvent.findMany({
+      where: { student: id, actor: id, action: { in: ["allow", "revoke"] } },
+      select: { id: true, action: true, reference: true, createdAt: true },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 50,
+    });
+    return json({ registered, isAdmin, admins, rows, messages, consentEvents });
   }
   const b = await readJson(req, 12000);
   if (!b || typeof b.peer !== "string" || b.peer.length > 100) return json({}, 400);

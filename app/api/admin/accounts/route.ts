@@ -29,8 +29,9 @@ async function handle(request: Request) {
         db().ledger.count({where:{NOT:{completedLessons:{isEmpty:true}}}}), db().virtualGrant.count({where:{adminId:actor,link:{active:true}}}),
         db().coachMessage.count({where:{adminId:actor,fromAdmin:false,readAt:null,link:{active:true}}}),
         db().$queryRaw<{month:string;count:number}[]>`
-          SELECT to_char("createdAt",'YYYY-MM') AS month, COUNT(*)::int AS count
-          FROM users WHERE "createdAt" >= date_trunc('month', CURRENT_DATE) - interval '5 months'
+          SELECT to_char("createdAt" AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Almaty','YYYY-MM') AS month, COUNT(*)::int AS count
+          FROM users WHERE "createdAt" AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Almaty' >=
+            date_trunc('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Almaty') - interval '5 months'
           GROUP BY 1 ORDER BY 1`,
       ]);
       return json({counts,sessions:sessions.length,complaints,activities,lessons,grants,unread,registrations});
@@ -49,7 +50,8 @@ async function handle(request: Request) {
       const raw = params.get(key);
       if(!raw || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return undefined;
       const value = new Date(raw);
-      return Number.isFinite(value.getTime()) && value.toISOString().slice(0,10)===raw ? value : undefined;
+      return Number.isFinite(value.getTime()) && value.toISOString().slice(0,10)===raw
+        ? new Date(raw + "T00:00:00+05:00") : undefined;
     };
     const from=date("from"),to=date("to");
     if(to)to.setUTCDate(to.getUTCDate()+1);

@@ -52,9 +52,12 @@ export function validDate(value: unknown): value is string {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
-export function localToday() {
-  const date = new Date();
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+const reportingDay = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Almaty", year: "numeric", month: "2-digit", day: "2-digit",
+});
+
+export function localToday(now = new Date()) {
+  return reportingDay.format(now);
 }
 
 export const MONTH_NAMES = ["қаңтар", "ақпан", "наурыз", "сәуір", "мамыр", "маусым", "шілде", "тамыз", "қыркүйек", "қазан", "қараша", "желтоқсан"] as const;

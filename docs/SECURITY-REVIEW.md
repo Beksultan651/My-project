@@ -1,5 +1,7 @@
 # Security Review
 
+Historical review of the former JSON backend. The active PostgreSQL audit is [AUDIT.md](AUDIT.md).
+
 ## Scope
 
 This audit covers the Next.js finance API, JSON storage, frontend synchronization, `.env` handling, and Git ignore rules for the backend changes.

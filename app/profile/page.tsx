@@ -1,6 +1,7 @@
 "use client";
 
 import { Complaints } from "@/components/complaints";
+import { AccountSecurity } from "@/components/account-security";
 import Link from "next/link";
 import { useFinance } from "@/components/finance-provider";
 import { useI18n } from "@/components/i18n-provider";
@@ -35,6 +36,7 @@ export default function ProfilePage() {
           </dl>
           <button type="button" className="button button-outline" onClick={async () => { if (!await logout()) notify(t("authLogoutError")); }}>{t("authLogout")}</button>
         </section>
+        <AccountSecurity key={data.user.id}/>
         <Complaints key={data.user.id}/>
         </>
       ) : <p className="panel loading-panel" role="status">{t("loading")}</p>}

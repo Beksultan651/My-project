@@ -2,11 +2,16 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { csvDocument } from "../lib/csv.ts";
 import { allowAttempt, sameOrigin, sessionCookie } from "../lib/finance-http.ts";
-import { MAX_MONEY, parseMoney } from "../lib/finance.ts";
+import { localToday, MAX_MONEY, parseMoney } from "../lib/finance.ts";
 
 test("CSV text is quoted and spreadsheet formulas stay text", () => {
   assert.equal(csvDocument([[` normal;"quoted"\ntext`, "   =formula", " \tordinary", "+6", "-7", "@row", "\rtext", "plain", 125.5]]),
     "\ufeff" + `" normal;""quoted""\ntext";"'   =formula";"' \tordinary";"'+6";"'-7";"'@row";"'\rtext";"plain";125.5`);
+});
+
+test("Qarjy reporting days use Kazakhstan time at UTC midnight boundaries", () => {
+  assert.equal(localToday(new Date("2026-11-30T18:59:00Z")), "2026-11-30");
+  assert.equal(localToday(new Date("2026-11-30T19:00:00Z")), "2026-12-01");
 });
 
 test("money rejects negatives, special values, overflow and excess precision", () => {
