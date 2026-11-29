@@ -12,7 +12,7 @@ test("academy editing requires admin and persists published lessons", async () =
   const db = createPrisma(url.toString());
   const store = new FinancePostgres(db);
   const ids = [];
-  let trackId, moduleId, lessonId;
+  let trackId, moduleId, lessonId, emptyModuleId;
   const slug = "qa-" + randomUUID();
   const tr = { kk: "Сынақ", ru: "Тест", en: "Test" };
   async function user(admin) {
@@ -53,6 +53,15 @@ test("academy editing requires admin and persists published lessons", async () =
     assert.equal((await call("course", learner.token, "POST", { slug, answers: [0] })).body.score, 100);
     assert.equal(await db.lessonProgress.count({ where: { lessonId, userId: learner.id } }), 1);
     assert.equal(await db.adminEvent.count({ where: { actor: admin.id, action: { startsWith: "academy." } } }), 5);
+    assert.equal((await call("admin/academy", learner.token, "DELETE", { kind: "lesson", id: lessonId })).status, 403);
+    for (const [kind, id] of [["track", trackId], ["module", moduleId], ["lesson", lessonId], ["quiz", lessonId]]) {
+      assert.equal((await call("admin/academy", admin.token, "DELETE", { kind, id })).status, 409);
+    }
+    const emptyModule = await call("admin/academy", admin.token, "POST", { kind: "module", title: tr, position: 2, trackId });
+    assert.equal(emptyModule.status, 201);
+    emptyModuleId = emptyModule.body.id;
+    assert.equal((await call("admin/academy", admin.token, "DELETE", { kind: "module", id: emptyModuleId })).status, 200);
+    assert.equal(await db.adminEvent.count({ where: { actor: admin.id, action: "academy.module.delete" } }), 1);
     assert.equal((await call("admin/academy", admin.token, "POST", { ...lesson, id: lessonId, quiz: {} })).status, 400);
     assert.equal(await db.quizQuestion.count({ where: { quizId: lessonId } }), 1);
   } finally {
@@ -63,6 +72,7 @@ test("academy editing requires admin and persists published lessons", async () =
       await db.lesson.deleteMany({ where: { id: lessonId } });
     }
     if (moduleId) await db.courseModule.deleteMany({ where: { id: moduleId } });
+    if (emptyModuleId) await db.courseModule.deleteMany({ where: { id: emptyModuleId } });
     if (trackId) await db.track.deleteMany({ where: { id: trackId } });
     await db.adminEvent.deleteMany({ where: { actor: { in: ids } } });
     await db.user.deleteMany({ where: { id: { in: ids } } });

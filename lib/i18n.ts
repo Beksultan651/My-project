@@ -75,6 +75,8 @@ export const messages = {
   academyNo: ["Жоқ","Нет","No"],
   academyYes: ["Иә","Да","Yes"],
   academyAddQuiz: ["Тест сұрағын қосу","Добавить вопрос","Add a quiz question"],
+  academyDeleteQuiz: ["Тестті жою","Удалить тест","Delete quiz"],
+  academyDeleteBlocked: ["Бұл материалда бөлімдер немесе сақталған оқу нәтижелері бар. Алдымен бос материалдарды алып тастаңыз; оқу нәтижелерін сақтау үшін сабақты жариялаудан алып тастаңыз.","Этот материал содержит разделы или сохранённые результаты обучения. Сначала удалите пустые материалы; для сохранения результатов снимите урок с публикации.","This item has children or saved learning progress. Remove empty children first; unpublish lessons to preserve progress."],
   academyQuestion: ["Сұрақ","Вопрос","Question"],
   academyAnswer: ["Дұрыс жауап","Правильный вариант","Correct option"],
   academyDistractor: ["Қате жауап","Неверный вариант","Incorrect option"],

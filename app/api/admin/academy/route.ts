@@ -36,6 +36,29 @@ async function handle(request: Request) {
   }
 
   const body = await readJson(request, 131072);
+  if (request.method === "DELETE") {
+    if (!body || Object.keys(body).length !== 2 || !["track", "module", "lesson", "quiz"].includes(String(body.kind)) ||
+        typeof body.id !== "string" || !body.id || body.id.length > 100) return json({}, 400);
+    const kind = String(body.kind), id = body.id;
+    return db.$transaction(async tx => {
+      if (kind === "track") {
+        if (await tx.courseModule.count({ where: { trackId: id } })) return json({}, 409);
+        await tx.track.delete({ where: { id } });
+      } else if (kind === "module") {
+        if (await tx.lesson.count({ where: { moduleId: id } })) return json({}, 409);
+        await tx.courseModule.delete({ where: { id } });
+      } else {
+        if (await tx.lessonProgress.count({ where: { lessonId: id } })) return json({}, 409);
+        if (kind === "quiz" && !await tx.quiz.findUnique({ where: { lessonId: id } })) return json({}, 404);
+        if (kind === "lesson" && !await tx.lesson.findUnique({ where: { id } })) return json({}, 404);
+        await tx.quizQuestion.deleteMany({ where: { quizId: id } });
+        await tx.quiz.deleteMany({ where: { lessonId: id } });
+        if (kind === "lesson") await tx.lesson.delete({ where: { id } });
+      }
+      await tx.adminEvent.create({ data: { actor: viewer.id, student: "", action: "academy." + kind + ".delete", reference: id } });
+      return json({ id });
+    });
+  }
   if (!body || !["track", "module", "lesson"].some(kind => kind === body.kind) ||
       !translations(body.title, 120) || !Number.isInteger(body.position) || Number(body.position) < 0 ||
       Number(body.position) > 10000 || (body.id !== undefined && (typeof body.id !== "string" || body.id.length > 100))) return json({}, 400);
@@ -96,7 +119,7 @@ async function endpoint(request: Request) {
   catch (error) {
     if (error instanceof TypeError) return json({}, 400);
     const code = error && typeof error === "object" && "code" in error ? error.code : null;
-    return json({}, code === "P2025" ? 404 : code === "P2002" ? 409 : code === "P2003" ? 400 : 503);
+    return json({}, code === "P2025" ? 404 : code === "P2002" || (code === "P2003" && request.method === "DELETE") ? 409 : code === "P2003" ? 400 : 503);
   }
 }
-export { endpoint as GET, endpoint as POST };
+export { endpoint as GET, endpoint as POST, endpoint as DELETE };

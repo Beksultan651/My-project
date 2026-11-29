@@ -24,7 +24,7 @@ export default function Academy() {
   const [draft, setDraft] = useState<Form | null>(null);
   const [tab, setTab] = useState<Locale>(locale);
   const [revision, setRevision] = useState(0);
-  const [error, setError] = useState<"forbidden" | "other" | null>(null);
+  const [error, setError] = useState<"forbidden" | "conflict" | "other" | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -67,7 +67,20 @@ export default function Academy() {
     finally { setBusy(false); }
   }
 
-  const warning = error && <p role="alert" className="form-error">{t(error === "forbidden" ? "academyForbidden" : "academyError")}</p>;
+  async function remove(kind: "track" | "module" | "lesson" | "quiz", id: string, name: string) {
+    if (!confirm(t("deleteNamed", { name }))) return;
+    setBusy(true); setError(null);
+    try {
+      const response = await fetch("/api/admin/academy", {
+        method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, id }),
+      });
+      if (!response.ok) { setError(response.status === 403 ? "forbidden" : response.status === 409 ? "conflict" : "other"); return; }
+      setDraft(null); setRevision(value => value + 1);
+    } catch { setError("other"); }
+    finally { setBusy(false); }
+  }
+
+  const warning = error && <p role="alert" className="form-error">{t(error === "forbidden" ? "academyForbidden" : error === "conflict" ? "academyDeleteBlocked" : "academyError")}</p>;
   return <div className="space-y-5">
     <PageHeading title={t("academyAdmin")}>
       <Link className="button button-outline" href="/admin/accounts">{t("myProfile")}</Link>
@@ -85,6 +98,7 @@ export default function Academy() {
             void omitted;
             open({ ...model, kind: "track" });
           }}>{t("academyEdit")}</button>
+          <button disabled={busy} className="button button-outline" type="button" onClick={() => void remove("track", track.id, track.title[locale])}>{t("delete")}</button>
           <button className="button button-outline" type="button" onClick={() => open({ kind: "module", trackId: track.id, title: empty(), position: 0 })}>{t("academyAddModule")}</button>
         </div>
       </div>
@@ -92,11 +106,14 @@ export default function Academy() {
         <div className="flex flex-wrap items-center gap-3">
           <h3>{module.title[locale]}</h3>
           <button className="text-link" type="button" onClick={() => open({ kind: "module", id: module.id, trackId: track.id, title: module.title, position: module.position })}>{t("academyEdit")}</button>
+          <button disabled={busy} className="text-link" type="button" onClick={() => void remove("module", module.id, module.title[locale])}>{t("delete")}</button>
           <button className="text-link" type="button" onClick={() => open({ kind: "lesson", moduleId: module.id, title: empty(), position: 0, slug: "",
             published: false, content: empty(), sourceUrl: "", lastReviewed: "" })}>{t("academyAddLesson")}</button>
         </div>
         <ul>{module.lessons.map(lesson => <li className="py-1" key={lesson.id}>
           <button className="text-link" type="button" onClick={() => editLesson(module.id, lesson)}>{lesson.title[locale]}</button> · {t(lesson.published ? "academyPublished" : "academyDraft")}
+          {" · "}<button disabled={busy} className="text-link" type="button" onClick={() => void remove("lesson", lesson.id, lesson.title[locale])}>{t("delete")}</button>
+          {lesson.quiz && <>{" · "}<button disabled={busy} className="text-link" type="button" onClick={() => void remove("quiz", lesson.id, lesson.title[locale])}>{t("academyDeleteQuiz")}</button></>}
         </li>)}</ul>
       </section>)}
     </section>)}
