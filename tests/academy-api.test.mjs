@@ -53,6 +53,13 @@ test("academy editing requires admin and persists published lessons", async () =
     assert.equal((await call("course", learner.token, "POST", { slug, answers: [0] })).body.score, 100);
     assert.equal(await db.lessonProgress.count({ where: { lessonId, userId: learner.id } }), 1);
     assert.equal(await db.adminEvent.count({ where: { actor: admin.id, action: { startsWith: "academy." } } }), 5);
+    const extraChoices = { kk: ["Бір", "Екі", "Үш"], ru: ["Один", "Два", "Три"], en: ["One", "Two", "Three"] };
+    await db.quizQuestion.update({ where: { id: lessonId + "-q1" }, data: { choices: extraChoices, correct: 1 } });
+    assert.equal((await call("admin/academy", admin.token, "POST", { ...lesson, id: lessonId, published: true })).status, 200);
+    const preserved = await db.quizQuestion.findUniqueOrThrow({ where: { id: lessonId + "-q1" } });
+    assert.equal(preserved.correct, 1);
+    assert.equal(preserved.choices.en.length, 3);
+    assert.equal(preserved.choices.en[2], "Three");
     assert.equal((await call("admin/academy", learner.token, "DELETE", { kind: "lesson", id: lessonId })).status, 403);
     for (const [kind, id] of [["track", trackId], ["module", moduleId], ["lesson", lessonId], ["quiz", lessonId]]) {
       assert.equal((await call("admin/academy", admin.token, "DELETE", { kind, id })).status, 409);

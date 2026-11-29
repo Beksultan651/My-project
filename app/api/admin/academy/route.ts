@@ -102,8 +102,24 @@ async function handle(request: Request) {
               !translations(quiz.explanation, 1000) || !Object.keys(quiz).every(key => ["prompt","answer","distractor","explanation"].includes(key))) throw new TypeError();
           await tx.quiz.upsert({ where: { lessonId: item.id }, create: { lessonId: item.id }, update: {} });
           const questionId = item.id + "-q1";
-          const choices = { kk: [quiz.answer.kk, quiz.distractor.kk], ru: [quiz.answer.ru, quiz.distractor.ru], en: [quiz.answer.en, quiz.distractor.en] };
-          const question = { prompt: quiz.prompt, choices, correct: 0, explanation: quiz.explanation };
+          const previous = await tx.quizQuestion.findUnique({ where: { id: questionId } });
+          let correct = 0;
+          const choices: Record<string, string[]> = {};
+          if (previous) {
+            const original = previous.choices;
+            if (!original || typeof original !== "object" || Array.isArray(original) || !Number.isInteger(previous.correct)) throw new TypeError();
+            correct = previous.correct;
+            for (const language of languageKeys) {
+              const values = original[language];
+              if (!Array.isArray(values) || values.length < 2 || correct < 0 || correct >= values.length || !values.every(value => typeof value === "string")) throw new TypeError();
+              choices[language] = [...values] as string[];
+              choices[language][correct] = quiz.answer[language];
+              choices[language][correct === 0 ? 1 : 0] = quiz.distractor[language];
+            }
+          } else {
+            for (const language of languageKeys) choices[language] = [quiz.answer[language], quiz.distractor[language]];
+          }
+          const question = { prompt: quiz.prompt, choices, correct, explanation: quiz.explanation };
           await tx.quizQuestion.upsert({ where: { id: questionId }, create: { ...question, quizId: item.id, id: questionId }, update: question });
         }
         break;
