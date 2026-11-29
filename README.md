@@ -103,3 +103,27 @@ Node.js 24 қолдайтын Next.js хостында production айнымал
 **GitHub topics.** `nextjs`, `prisma`, `postgresql`, `personal-finance`, `kazakhstan`, `financial-literacy`, `typescript`, `tailwindcss`.
 
 Демо профильдерде кіру мүмкіндігі жоқ. `seed:content` қайта орындалғанда кіріктірілген сабақтардың бастапқы мәтіндері жаңартылады. Бұрын өзгертілген мәтінді сақтап алу үшін жеке идентификаторы бар сабақ жасаңыз.
+
+### Оқшауланған PostgreSQL интеграциялық сынақтары
+
+Docker Desktop іске қосулы болуы керек. Compose қызметі тек осы компьютердегі 55435 портын пайдаланады; деректер уақытша жадта болады және контейнер тоқтағанда жойылады. Бұл ортаға нақты деректерді салмаңыз. Контейнер тек жергілікті сынақ үшін `trust` аутентификациясын қолданады.
+
+PowerShell терезесінде:
+
+```powershell
+npm run test:db:up
+$env:TEST_DATABASE_URL = ('postgresql:' + '//postgres@127.0.0.1:55435/qarjy_test')
+$env:DATABASE_URL = $env:TEST_DATABASE_URL
+Remove-Item Env:DIRECT_URL, Env:DATABASE_URL_UNPOOLED -ErrorAction SilentlyContinue
+npm run db:migrate
+npm run test:db
+npm run seed:content
+npm run seed:market
+$env:TEST_APP_ORIGIN = 'http://127.0.0.1:3044'
+$env:QARJY_ORIGIN = $env:TEST_APP_ORIGIN
+npm run build
+```
+
+Сол айнымалылар орнатылған екінші PowerShell терезесінде `npm run start -- --hostname 127.0.0.1 --port 3044` командасын іске қосыңыз. Бірінші терезеде `npm run test:api` орындаңыз. Сынақ серверін тоқтатып, `npm run test:db:down` орындағанда уақытша тест деректері жоғалады. Бұл командаларды production дерекқорымен пайдаланбаңыз. `test:db` ішіндегі SQLite импорт сынағы бос база күтеді, сондықтан оны seed командаларынан бұрын орындау керек.
+
+Өзге бөлек PostgreSQL қолданылса, `TEST_DATABASE_URL` айнымалысын өзіңіз орнатып, оның бос және негізгі базадан оқшауланғанын тексеріңіз. API сынақтары `127.0.0.1` мекенжайын талап етеді. Prisma конфигурациясында `DIRECT_URL` және `DATABASE_URL_UNPOOLED` басым болғандықтан, тест кезінде жоғарыда көрсетілгендей оларды ағымдағы терминалдан алып тастаңыз.
