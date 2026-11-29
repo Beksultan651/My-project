@@ -1,33 +1,170 @@
 "use client";
 
-import { useState } from "react";
-import { useFinance } from "@/components/finance-provider";
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useI18n } from "@/components/i18n-provider";
-import { Icon } from "@/components/icons";
 import { Modal, PageHeading } from "@/components/ui";
-import { lessons } from "@/lib/finance";
-import { localizeLessons } from "@/lib/lesson-translations";
-import { lessonSources } from "@/lib/lesson-sources";
 
+type Text = Record<"kk" | "ru" | "en", string>;
+type Lesson = { slug: string; title: Text; progress: { score: number }[] };
+type Track = { slug: string; title: Text; isBonus: boolean; modules: { id: string; title: Text; lessons: Lesson[] }[] };
+type Catalog = { tracks: Track[]; assignments: { id: string; body: string; dueAt: string | null }[] };
+type Detail = {
+  slug: string; title: Text; contentKk: string; contentRu: string; contentEn: string;
+  sourceUrl: string | null; lastReviewed: string | null;
+  quiz: { questions: { id: string; prompt: Text; choices: Record<keyof Text, string[]> }[] } | null;
+};
+type Score = { score: number; feedback: { id: string; correct: boolean; explanation: Text }[] };
+const labels = {
+  continue: {kk:"Оқуды жалғастыру",ru:"Продолжить обучение",en:"Continue learning"},
+  assignments: {kk:"Ашық тапсырмалар",ru:"Открытые задания",en:"Open assignments"},
+  empty: {kk:"Оқу каталогы әзірге бос.",ru:"Каталог пока пуст.",en:"The course catalog is empty."},
+  bonus: {kk:"Қосымша",ru:"Дополнительно",en:"Bonus"},
+  done: {kk:"Бағыт аяқталды",ru:"Трек завершён",en:"Track completed"},
+  score: {kk:"Нәтиже",ru:"Результат",en:"Score"},
+};
+function CourseText({ content }: { content: string }) {
+  return content.split(/\r?\n/).map((line, index) => {
+    if (!line.trim()) return null;
+    if (line.startsWith("# ")) return <h3 key={index}>{line.slice(2)}</h3>;
+    if (line.startsWith("## ")) return <h4 key={index}>{line.slice(3)}</h4>;
+    return <p key={index}>{line.startsWith("- ") ? "• " + line.slice(2) : line}</p>;
+  });
+}
+function safeSource(input: string | null) {
+  try { const url = new URL(input ?? ""); return url.protocol === "https:" ? url.href : null; }
+  catch { return null; }
+}
 export default function LearnPage() {
-  const { data, update, notify } = useFinance(); const { t, locale, date } = useI18n();
-  const localizedLessons = localizeLessons(lessons, locale);
-  const [selectedId, setSelectedId] = useState<string | null>(null); const [answer, setAnswer] = useState<number | null>(null);
-  const selected = localizedLessons.find((lesson) => lesson.id === selectedId);
-  const reference = selected && lessonSources[selected.id];
-  const completed = data.completedLessons.length;
+  const { t, locale, date } = useI18n();
+  const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [detail, setDetail] = useState<Detail | null>(null);
+  const [slug, setSlug] = useState("");
+  const [answers, setAnswers] = useState<number[]>([]);
+  const [score, setScore] = useState<Score | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [request, setRequest] = useState(0);
+  const refresh = useCallback(() => setRequest(value => value + 1), []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/course", { signal: controller.signal, cache: "no-store" }).then(async response => {
+      if (!response.ok) throw new Error();
+      const result = await response.json();
+      if (!controller.signal.aborted) setCatalog(result);
+    }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [request]);
+  useEffect(() => {
+    const key = window.location.hash.slice(1);
+    if (/^[a-z0-9-]{1,80}$/.test(key)) setTimeout(() => setSlug(key), 0);
+  }, []);
+  useEffect(() => {
+    if (!slug) return;
+    const controller = new AbortController();
+    fetch("/api/course?lesson=" + encodeURIComponent(slug), { signal: controller.signal, cache: "no-store" })
+      .then(async response => {
+        if (!response.ok) throw new Error();
+        const { lesson } = await response.json();
+        if (!controller.signal.aborted) setDetail(lesson);
+      }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [slug, request]);
+
+  const tracks = catalog?.tracks ?? [];
+  const lessons = tracks.flatMap(track => track.modules.flatMap(module => module.lessons));
+  const done = lessons.filter(lesson => lesson.progress.length > 0).length;
+  const next = lessons.find(lesson => !lesson.progress.length);
+  const questions = detail?.quiz?.questions ?? [];
   async function finish() {
-    if (!selected || answer !== selected.correct) return;
-    if (!(await update((state) => ({ ...state, completedLessons: [...new Set([...state.completedLessons, selected.id])] })))) return;
-    setSelectedId(null); notify(t("lessonFinished"));
+    if (!detail) return;
+    setBusy(true); setFailed(false);
+    try {
+      const response = await fetch("/api/course", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slug: detail.slug, answers }),
+      });
+      if (!response.ok) throw new Error();
+      setScore(await response.json());
+      refresh();
+    } catch { setFailed(true); }
+    finally { setBusy(false); }
   }
-  return <div className="space-y-7"><PageHeading title={t("learn")} description={t("learnSubtitle")}/><section className="learning-banner"><div className="learning-banner-icon"><Icon name="book" size={32}/></div><div><h2>{t("learningTitle")}</h2><p>{t("learningBody")}</p></div><div className="learning-progress"><strong>{completed}<span> / {localizedLessons.length}</span></strong><small>{t("lessonsCompleted")}</small><div className="progress-track"><span style={{ width: `${completed / localizedLessons.length * 100}%` }}/></div></div></section><div className="section-heading"><h2>{t("coursePath")}</h2><span className="neutral-pill">{t("beginner")}</span></div>
-    <div className="lessons-grid">{localizedLessons.map((lesson, index) => { const complete = data.completedLessons.includes(lesson.id); return <article key={lesson.id} id={lesson.id} className="panel lesson-card"><div className="flex justify-between items-start"><span className={`lesson-card-icon ${lesson.color}`}><Icon name={lesson.icon} size={27}/></span><span className={`lesson-status ${complete ? "is-complete" : ""}`}>{complete ? <><Icon name="check" size={14}/>{t("complete")}</> : t("lessonNumber", { number: String(index + 1).padStart(2,"0") })}</span></div><p className="lesson-category">{lesson.category}</p><h2>{lesson.title}</h2><p className="lesson-description">{lesson.description}</p><div className="lesson-card-bottom"><span><Icon name="clock" size={15}/>{lesson.duration}</span><button className="text-link" disabled={!data.initialized} onClick={() => { setSelectedId(lesson.id); setAnswer(null); }}>{t(complete ? "repeatLesson" : "readLesson")}<Icon name="arrow" size={17}/></button></div></article>; })}</div>
-    <p className="lesson-source">{t("lessonEducationNote")}</p>
-    <Modal open={!!selected} onClose={() => setSelectedId(null)} title={selected?.title ?? t("lesson")} description={selected ? `${selected.category} · ${selected.duration}` : undefined}>{selected && <div className="lesson-reader">{selected.paragraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
-      {reference && <aside className="lesson-source">
-        <p><a href={reference.sourceUrl} target="_blank" rel="noopener noreferrer">{t("source")} · {reference.publisher}</a></p>
-        <p>{t("lessonReviewed", { date: date(reference.lastReviewed, true) })}</p>
-      </aside>}<div className="lesson-quiz"><p className="eyebrow">{t("selfTest")}</p><h3>{selected.question}</h3><fieldset><legend className="sr-only">{t("chooseAnswer")}</legend>{selected.answers.map((option, index) => <label key={option} className={`quiz-option ${answer === index ? (index === selected.correct ? "correct" : "incorrect") : ""}`}><input type="radio" name="lesson-answer" value={index} checked={answer === index} onChange={() => setAnswer(index)}/>{option}{answer === index && <Icon name={index === selected.correct ? "check" : "close"} size={17}/>}</label>)}</fieldset>{answer !== null && <p className={answer === selected.correct ? "quiz-success" : "form-error"} role="status">{t(answer === selected.correct ? "correctAnswer" : "wrongAnswer")}</p>}</div><button className="button button-primary w-full mt-5" disabled={answer !== selected.correct || !data.initialized} onClick={finish}><Icon name="check" size={17}/>{t("finishLesson")}</button></div>}</Modal>
+  function open(lesson: Lesson) {
+    setDetail(null); setAnswers([]); setScore(null); setFailed(false); setSlug(lesson.slug);
+  }
+  function close() {
+    setSlug(""); setDetail(null); setAnswers([]); setScore(null);
+    if (window.location.hash) history.replaceState(null, "", window.location.pathname);
+  }
+  const source = safeSource(detail?.sourceUrl ?? null);
+  const body = detail ? ({ kk: detail.contentKk, ru: detail.contentRu, en: detail.contentEn })[locale] : "";
+  const errors = failed && <p role="alert" className="form-error">{t("serverUnavailable")}{" "}
+    <button type="button" className="text-link" onClick={() => { setFailed(false); refresh(); }}>{t("retryPage")}</button>
+  </p>;
+  return <div className="space-y-6">
+    <PageHeading title={t("learn")} description={t("learnSubtitle")}>
+      <Link href="/dashboard" className="button button-outline">{t("dashboard")}</Link>
+      {next && <button type="button" className="button button-primary" onClick={() => open(next)}>{labels.continue[locale]}</button>}
+    </PageHeading>
+    <p className="text-muted">{t("lessonEducationNote")}</p>
+    {!slug && errors}
+    {!catalog && !failed && <p role="status">{t("loading")}</p>}
+    {catalog && <section className="panel space-y-3">
+      <h2>{t("lessonsCompleted")} · {done} / {lessons.length}</h2>
+      <progress className="w-full accent-green-600" aria-label={t("lessonsCompleted")} value={done} max={Math.max(1, lessons.length)} />
+      {catalog.assignments.length > 0 && <>
+        <h3>{labels.assignments[locale]}</h3>
+        <ul className="space-y-2">{catalog.assignments.map(task => <li key={task.id}>
+          {task.body}{task.dueAt && " · " + date(task.dueAt.slice(0, 10), true)}
+        </li>)}</ul>
+        <Link href="/supervision" className="text-link">{t("learningOffice")}</Link>
+      </>}
+    </section>}
+    {catalog && tracks.length === 0 && <p className="panel">{labels.empty[locale]}</p>}
+    <div className="grid gap-4 md:grid-cols-2">
+      {tracks.map(track => {
+        const units = track.modules.flatMap(module => module.lessons);
+        const complete = units.filter(lesson => lesson.progress.length > 0).length;
+        return <section key={track.slug} className="panel space-y-3">
+          <h2>{track.title[locale]} {track.isBonus && <small className="text-muted">· {labels.bonus[locale]}</small>}</h2>
+          <p>{complete} / {units.length}</p>
+          <progress className="w-full accent-green-600" aria-label={track.title[locale]} value={complete} max={Math.max(1, units.length)} />
+          {units.length > 0 && units.length === complete && <p role="status">{labels.done[locale]}</p>}
+          {track.modules.map(module => <div key={module.id}>
+            {module.title[locale] !== track.title[locale] && <h3>{module.title[locale]}</h3>}
+            <ul className="divide-y divide-current/10">
+              {module.lessons.map(lesson => <li key={lesson.slug} className="flex justify-between gap-3 py-2">
+                <button type="button" className="text-link text-left" onClick={() => open(lesson)}>{lesson.title[locale]}</button>
+                {lesson.progress.length > 0 && <span className="text-muted">{t("complete")}</span>}
+              </li>)}
+            </ul>
+          </div>)}
+        </section>;
+      })}
+    </div>
+    {!!slug && <Modal open wide title={detail?.title[locale] ?? t("lesson")} onClose={() => { if (!busy) close(); }}>
+      {!detail && !failed && <p role="status">{t("loading")}</p>}
+      {errors}
+      {detail && <div className="space-y-4">
+        <div className="lesson-reader"><CourseText content={body}/></div>
+        {source && <p><a className="text-link" href={source} target="_blank" rel="noreferrer">{t("source")}</a>
+          {detail.lastReviewed && " · " + t("lessonReviewed", { date: date(detail.lastReviewed, true) })}</p>}
+        {questions.map((question, index) => <fieldset className="lesson-quiz space-y-2" key={question.id}>
+          <legend>{question.prompt[locale]}</legend>
+          {question.choices[locale].map((choice, option) => <label className="quiz-option" key={option}>
+            <input type="radio" name={question.id} checked={answers[index] === option}
+              onChange={() => { setAnswers(current => { const next = [...current]; next[index] = option; return next; }); setScore(null); }} />
+            {choice}
+          </label>)}
+          {score?.feedback[index] && <p role="status">{t(score.feedback[index].correct ? "correctAnswer" : "wrongAnswer")} · {score.feedback[index].explanation[locale]}</p>}
+        </fieldset>)}
+        {questions.length > 0 && <button type="button" className="button button-primary"
+          disabled={busy || !questions.every((_, index) => typeof answers[index] === "number")}
+          onClick={() => void finish()}>{t("finishLesson")}</button>}
+        {score && <p role="status">{labels.score[locale]} · {score.score}%</p>}
+      </div>}
+    </Modal>}
   </div>;
 }

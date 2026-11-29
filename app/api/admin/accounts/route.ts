@@ -81,15 +81,18 @@ async function handle(request: Request) {
     };
     const from=date("from"),to=date("to");
     if(to)to.setUTCDate(to.getUTCDate()+1);
+    const sorting = params.get("sort");
     const where: Prisma.UserWhereInput = {
       status: Object.prototype.hasOwnProperty.call(AccountStatus,status) ? status : undefined,
       role: role==="admin" ? "ADMIN" : role==="user" ? "STUDENT" : undefined,
       isDemo: demo==="only" ? true : demo==="hide" ? false : undefined,
-      AND: letter ? { OR: [{ username: { startsWith: letter, mode: "insensitive" } }, { fullName: { startsWith: letter, mode: "insensitive" } }] } : undefined,
+      AND: [
+        ...(letter ? [{ OR: [{ username: { startsWith: letter, mode: "insensitive" as const } }, { fullName: { startsWith: letter, mode: "insensitive" as const } }] }] : []),
+        ...(sorting === "progress" ? [{ OR: [{ isDemo: true }, { studentLinks: { some: { adminId: actor, active: true } } }] }] : []),
+      ],
       createdAt: from||to ? {gte:from,lt:to} : undefined,
       OR:query?["username","fullName","email"].map(field=>({[field]:{contains:query,mode:"insensitive"}})):undefined,
     };
-    const sorting = params.get("sort");
     const order: Prisma.UserOrderByWithRelationInput =
       sorting === "name" || sorting === "name-desc" ? {fullName:{sort:sorting==="name"?"asc":"desc",nulls:"last"}} :
       sorting === "activity" ? {lastSeenAt:{sort:"desc",nulls:"last"}} :

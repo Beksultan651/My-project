@@ -32,6 +32,7 @@ export default function SimulationPage() {
   const [active, setActive] = useState<"deposit" | "investment">("deposit");
   return <div className="space-y-7">
     <PageHeading title={t("simulations")} description={t("simOnly")} />
+    <p className="info-note">{t("investingDisclaimer")}</p>
     <nav className="flex flex-wrap gap-2" aria-label={t("simulations")}>
       <button type="button" aria-pressed={active === "deposit"} className={active === "deposit" ? "button button-primary" : "button button-outline"} onClick={() => setActive("deposit")}>{t("simDeposit")}</button>
       <button type="button" aria-pressed={active === "investment"} className={active === "investment" ? "button button-primary" : "button button-outline"} onClick={() => setActive("investment")}>{t("simInvestment")}</button>

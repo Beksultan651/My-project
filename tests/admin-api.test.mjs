@@ -36,6 +36,13 @@ test("open registration, administrator roles, lifecycle and session revocation",
     assert.equal(found,200);
     assert.equal(total,1);
     const {id}=items[0];
+    const hiddenProgress = await request(api+"?sort=progress&q="+name,"GET",null,adminCookie);
+    assert.equal(hiddenProgress[0],200);
+    assert.equal(hiddenProgress[1].total,0);
+    await db.supervision.create({data:{adminId:admin.id,studentId:id,active:true}});
+    const visibleProgress = await request(api+"?sort=progress&q="+name,"GET",null,adminCookie);
+    assert.equal(visibleProgress[1].total,1);
+    await db.supervision.delete({where:{studentId_adminId:{studentId:id,adminId:admin.id}}});
     assert.equal((await request(api+"?page=2&q="+name,"GET",null,adminCookie))[1].items.length,0);
     assert.equal((await request(api,"PATCH",{id:admin.id,status:"BLOCKED"},adminCookie))[0],403);
     const [active,,cookie] = await request("auth/login","POST",profile,openSession);

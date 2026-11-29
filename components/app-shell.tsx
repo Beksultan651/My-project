@@ -20,6 +20,7 @@ const navigation: { href: string; key: MessageKey; shortKey: MessageKey; icon: s
   { href: "/supervision", key: "learningOffice", shortKey: "learningOffice", icon: "chart" },
   { href: "/profile", key: "myProfile", shortKey: "myProfile", icon: "shield" },
   { href: "/simulations", key: "simulations", shortKey: "simulations", icon: "calculator" },
+  { href: "/market", key: "marketTitle", shortKey: "marketTitle", icon: "chart" },
   { href: "/learn", key: "learn", shortKey: "learnShort", icon: "book" },
 ];
 const mobileRoutes = new Set(["/", "/dashboard", "/transactions", "/goals", "/learn"]);
@@ -67,7 +68,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="topbar-actions"><label className="language-control"><span className="sr-only">{t("language")}</span><select className="language-select" aria-label={t("language")} value={locale} disabled={!ready} onChange={(event) => { if (isLocale(event.target.value)) setLocale(event.target.value); }}>{locales.map((value) => <option key={value} value={value} lang={value}>{localeNames[value]}</option>)}</select></label><button className="icon-button theme-toggle" disabled={!data.initialized} onClick={() => update((state) => ({ ...state, theme: state.theme === "light" ? "dark" : "light" }))} aria-label={t(data.theme === "light" ? "darkMode" : "lightMode")}><Icon name={data.theme === "light" ? "moon" : "sun"}/></button><Link href="/profile" className="profile-avatar" aria-label={t("myProfile")}>{data.user?.username.charAt(0).toUpperCase() || "Q"}</Link></div>
       </header>
       <main id="main-content" className="main-content" tabIndex={-1}>{data.storageError && <div className="storage-warning" role="alert"><Icon name="shield" size={20}/>{t(data.storageError)}</div>}<FinanceImport/>{children}</main>
-      <footer className="app-footer"><span>© 2026 qarjy.</span><span><span className="status-dot"/>{t("accountStorage")}</span></footer>
+      <footer className="app-footer"><span>© 2026 qarjy.</span><span><Link href="/privacy">{t("privacyTitle")}</Link> · <Link href="/terms">{t("termsTitle")}</Link></span><span><span className="status-dot"/>{t("accountStorage")}</span></footer>
     </div>
     <nav className="mobile-bottom-nav" aria-label={t("mobileNavigation")}>{navigation.filter((item) => mobileRoutes.has(item.href)).map((item) => <Link href={item.href} key={item.href} aria-current={pathname === item.href ? "page" : undefined} onClick={() => setMenuOpen(false)}><Icon name={item.icon} size={20}/><span>{t(item.shortKey)}</span></Link>)}</nav>
   </div>;

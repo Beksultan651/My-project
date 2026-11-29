@@ -40,6 +40,8 @@ jobs:
           npm run db:migrate
           npm exec -- prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
           npm run test:db
+          npm run seed:content
+          npm run seed:market
       - run: npx playwright install --with-deps chromium
       - name: Check API and browser
         env:
