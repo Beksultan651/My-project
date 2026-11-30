@@ -37,19 +37,51 @@ async function endpoint(request:Request) {
   }
   const b=await readJson(request,4096);
   if(!b)return json({},400);
-  return db.$transaction(async tx=>{
+  return await db.$transaction(async tx=>{
     let reference="";
-    if(b.action==="settings"){
+    let student="";
+    if(b.action==="reset"){
+      if(Object.keys(b).length!==3 || typeof b.userId!=="string" || b.userId.length>100 || typeof b.requestId!=="string" ||
+          b.requestId.length>100 || !/^(?:[a-f0-9-]{36}|local-[a-z0-9]+-[a-z0-9]+-[a-z0-9]+)$/i.test(b.requestId))return json({},400);
+      const user=await tx.user.findFirst({where:{id:b.userId,role:"STUDENT"},select:{isDemo:true}});
+      if(!user)return json({},403);
+      if(!user.isDemo){
+        const grant=await tx.$queryRaw<{active:boolean}[]>`SELECT active FROM "Supervision" WHERE "studentId"=${b.userId} AND "adminId"=${viewer.id} FOR UPDATE`;
+        if(!grant[0]?.active)return json({},403);
+      }
+      const locked=await tx.$queryRaw<{userId:string}[]>`SELECT "userId" FROM "SimAccount" WHERE "userId"=${b.userId} FOR UPDATE`;
+      if(!locked.length)return json({},404);
+      const prior=await tx.adminEvent.findUnique({where:{id:b.requestId}});
+      if(prior)return json({},prior.actor===viewer.id && prior.student===b.userId && prior.action==="market.reset"?200:409);
+      const config=await tx.simSettings.findUnique({where:{id:1}});
+      const startingCash=config?.initialCash??10000000n;
+      await tx.simOrder.deleteMany({where:{userId:b.userId}});
+      await tx.simPosition.deleteMany({where:{userId:b.userId}});
+      await tx.simPayment.deleteMany({where:{userId:b.userId}});
+      await tx.simAccount.update({where:{userId:b.userId},data:{startingCash,cash:startingCash}});
+      student=b.userId; reference=b.userId;
+    }else if(b.action==="cancelScenario"){
+      if(Object.keys(b).length!==2 || typeof b.id!=="string" || b.id.length>100)return json({},400);
+      const canceled=await tx.scenario.deleteMany({where:{id:b.id,startsAt:{gt:new Date()}}});
+      if(!canceled.count)return json({},409);
+      reference=b.id;
+    }else if(b.action==="settings"){
       if(Object.keys(b).length!==3||typeof b.initialCash!=="string"||!/^\d{1,12}$/.test(b.initialCash)||!integer(b.feeBps,0,1000))return json({},400);
       const initialCash=BigInt(b.initialCash);
       await tx.simSettings.upsert({where:{id:1},create:{id:1,initialCash,feeBps:b.feeBps},update:{initialCash,feeBps:b.feeBps}});
       reference="1";
     }else if(b.action==="scenario"){
-      if(Object.keys(b).some(k=>!["action","name","startsAt","endsAt","stockBps","yieldBps"].includes(k))||typeof b.name!=="string"||!b.name.trim()||b.name.length>80||typeof b.startsAt!=="string"||typeof b.endsAt!=="string"||!integer(b.stockBps,-9000,10000)||!integer(b.yieldBps,-10000,10000))return json({},400);
+      if(Object.keys(b).some(k=>!["action","id","name","startsAt","endsAt","stockBps","yieldBps"].includes(k))||typeof b.name!=="string"||!b.name.trim()||b.name.length>80||typeof b.startsAt!=="string"||typeof b.endsAt!=="string"||!integer(b.stockBps,-9000,10000)||!integer(b.yieldBps,-10000,10000))return json({},400);
       const startsAt=new Date(b.startsAt),endsAt=new Date(b.endsAt);
       if(!Number.isFinite(startsAt.getTime())||!Number.isFinite(endsAt.getTime())||startsAt>=endsAt)return json({},400);
-      reference=randomUUID();
-      await tx.scenario.create({data:{id:reference,name:b.name.trim(),startsAt,endsAt,stockBps:b.stockBps,yieldBps:b.yieldBps}});
+      const data={name:b.name.trim(),startsAt,endsAt,stockBps:b.stockBps,yieldBps:b.yieldBps};
+      if(b.id!==undefined){
+        if(typeof b.id!=="string" || b.id.length>100 || startsAt<=new Date())return json({},400);
+        reference=b.id;
+        if(!(await tx.scenario.updateMany({where:{id:b.id,startsAt:{gt:new Date()}},data})).count)return json({},409);
+      }else{
+        reference=randomUUID(); await tx.scenario.create({data:{...data,id:reference}});
+      }
     }else if(b.action==="instrument"){
       const fields=["action","symbol","name","sector","kind","basePrice","seed","driftBps","swingBps","couponBps","yieldBps","maturityMonth","enabled"];
       if(Object.keys(b).some(k=>!fields.includes(k))||typeof b.symbol!=="string"||!/^[A-Z0-9]{2,10}$/.test(b.symbol)||typeof b.name!=="string"||!b.name.trim()||b.name.length>80||typeof b.sector!=="string"||!b.sector.trim()||b.sector.length>80||(b.kind!=="STOCK"&&b.kind!=="BOND")||typeof b.basePrice!=="string"||!/^\d{1,10}$/.test(b.basePrice)||BigInt(b.basePrice)===0n||!integer(b.seed,0,1000000)||!integer(b.driftBps,-100,100)||!integer(b.swingBps,0,5000)||!integer(b.couponBps,0,5000)||!integer(b.yieldBps,0,5000)||!integer(b.maturityMonth,0,12000)||typeof b.enabled!=="boolean")return json({},400);
@@ -60,7 +92,7 @@ async function endpoint(request:Request) {
       await tx.instrument.upsert({where:{symbol:b.symbol},create:{symbol:b.symbol,...data},update:data});
       reference=b.symbol;
     }else return json({},400);
-    await tx.adminEvent.create({data:{actor:viewer.id,student:"",action:"market."+b.action,reference}});
+    await tx.adminEvent.create({data:{...(b.action==="reset"?{id:b.requestId as string}:{}),actor:viewer.id,student,action:"market."+b.action,reference}});
     return json({});
   });
  }catch{return json({},503);}

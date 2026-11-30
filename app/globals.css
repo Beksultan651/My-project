@@ -3,7 +3,7 @@
 
 :root {
   --background: #f6f7f4; --surface: #ffffff; --surface-soft: #f8faf7;
-  --foreground: #26392f; --muted: #7a847c; --faint: #a2aaa3;
+  --foreground: #26392f; --muted: #58665c; --faint: #5c695e;
   --border: #e7ebe4; --green: #315e45; --green-hover: #214b35;
   --mint: #edf4e8; --mint-ink: #466841; --peach: #fbefe6; --peach-ink: #b27b58;
   --lilac: #efecf7; --lilac-ink: #81709e; --butter: #f7f2dd; --butter-ink: #9b894c;
@@ -12,7 +12,7 @@
 }
 [data-theme="dark"] {
   --background: #111b16; --surface: #1a261f; --surface-soft: #202e25;
-  --foreground: #e6ede5; --muted: #a5b2a8; --faint: #788c7f;
+  --foreground: #e6ede5; --muted: #a5b2a8; --faint: #a2b2a7;
   --border: #2e3d32; --green: #b8d79e; --green-hover: #d0e9b9;
   --mint: #2b3c2c; --mint-ink: #b9d9a9; --peach: #3e3128; --peach-ink: #e4b38f;
   --lilac: #332f43; --lilac-ink: #c8b8e4; --butter: #3b3928; --butter-ink: #dccf8e;
@@ -32,7 +32,7 @@ button { cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: .48; }
 a { text-decoration: none; color: inherit; }
 button, a { transition: background .18s, color .18s, border-color .18s, box-shadow .18s, transform .18s; }
-button:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px solid #84a966; outline-offset: 4px; }
+:is(button,a,summary,input,textarea,select,[tabindex]):focus-visible { outline: 3px solid var(--green); outline-offset: 4px; }
 input:focus, select:focus { border-color: #7f9f6b; outline: 3px solid #8da97625; }
 svg { flex-shrink: 0; }
 h1, h2, h3, p { margin: 0; }

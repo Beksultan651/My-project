@@ -7,7 +7,7 @@ async function handle(request: Request) {
   const viewer = await getFinanceAccountDb().session(getToken(request));
   if (!viewer) return json({}, 401);
   const db = getPrisma();
-  const visible = { published: true, module: { track: { published: true } } };
+  const visible = { published: true, module: { published:true, track: { published: true } } };
   if (request.method === "GET") {
     const slug = new URL(request.url).searchParams.get("lesson");
     if (slug !== null) {
@@ -16,16 +16,16 @@ async function handle(request: Request) {
         where: { slug, ...visible },
         select: {
           slug: true, title: true, contentKk: true, contentRu: true, contentEn: true, sourceUrl: true, lastReviewed: true,
-          quiz: { select: { questions: { orderBy: [{ position: "asc" }, { id: "asc" }], take: 30,
+          quiz: { select: { published:true, questions: { orderBy: [{ position: "asc" }, { id: "asc" }], take: 30,
             select: { id: true, prompt: true, choices: true } } } },
         },
       });
-      return lesson ? json({ lesson }) : json({}, 404);
+      return lesson ? json({lesson:{...lesson,quiz:lesson.quiz?.published?{questions:lesson.quiz.questions}:null}}) : json({}, 404);
     }
     const [tracks, assignments] = await Promise.all([
       db.track.findMany({
         where: { published: true }, orderBy: [{ position: "asc" }, { slug: "asc" }], take: 30,
-        select: { slug: true, title: true, isBonus: true, modules: {
+        select: { slug: true, title: true, isBonus: true, modules: { where:{published:true},
           orderBy: [{ position: "asc" }, { id: "asc" }], take: 40,
           select: { id: true, title: true, lessons: {
             where: { published: true }, orderBy: [{ position: "asc" }, { slug: "asc" }], take: 60,
@@ -44,7 +44,7 @@ async function handle(request: Request) {
       !body.answers.every(value => typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 7)) return json({}, 400);
   const answers = body.answers as number[];
   const lesson = await db.lesson.findFirst({
-    where: { slug: body.slug, ...visible },
+    where: { slug: body.slug, ...visible, quiz:{published:true} },
     select: { id: true, quiz: { select: { questions: {
       orderBy: [{ position: "asc" }, { id: "asc" }], take: 30,
       select: { id: true, correct: true, explanation: true, choices: true },

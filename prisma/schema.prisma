@@ -275,6 +275,7 @@ model Track {
 }
 
 model CourseModule {
+  published Boolean @default(true)
   id       String @id
   trackId  String
   title    Json
@@ -303,6 +304,7 @@ model Lesson {
 }
 
 model Quiz {
+  published Boolean @default(true)
   lessonId String @id
   lesson   Lesson @relation(fields: [lessonId], references: [id], onDelete: Restrict)
   questions QuizQuestion[]

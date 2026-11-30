@@ -37,3 +37,16 @@ test("a savings goal computes weekly and end-of-month installments in minor unit
   assert.equal(savingsPlan(500, "2026-01-31", "2026-01-31").perWeek, 500);
   assert.equal(savingsPlan(500, "2026-02-01", "2026-01-31"), null);
 });
+
+test("simulation amounts are rounded in integer minor units", () => {
+  assert.equal(deposit(12, 0, 50, 0, 1).balance, 13);
+  assert.equal(deposit(100_000_000_000, 0, 0.0000001, 0, 120).balance, 100_000_000_960);
+  assert.equal(deposit(100_000_000_000, 0, 0, 12.5, 12).purchasingPower, 88_888_888_889);
+  assert.equal(deposit(100_000_000_000, 0, 0, 12.5, 1).purchasingPower, 99_023_275_941);
+  assert.equal(deposit(100_000_000_000, 0, 0, 12.5, 7).purchasingPower, 93_360_039_884);
+  assert.equal(deposit(100_000_000_000, 0, 0, 12.5, 119).purchasingPower, 31_098_359_929);
+  assert.equal(investmentScenario(10000, 0, 100, 1, "positive").balance, 10180);
+  const maximum = deposit(100_000_000_000, 100_000_000_000, 50, 50, 120);
+  assert.ok(Number.isSafeInteger(maximum.balance));
+  assert.ok(Number.isSafeInteger(maximum.purchasingPower));
+});

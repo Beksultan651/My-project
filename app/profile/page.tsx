@@ -36,6 +36,9 @@ export default function ProfilePage() {
           </dl>
           <button type="button" className="button button-outline" onClick={async () => { if (!await logout()) notify(t("authLogoutError")); }}>{t("authLogout")}</button>
         </section>
+        <section className="panel space-y-3"><h2>{t("ownDataExport")}</h2>
+          <div className="flex flex-wrap gap-2">{(["json","csv"] as const).map(format=><a className="button button-outline" key={format} href={"/api/profile/export?format="+format} download>{t("ownDataExport")} · {format.toUpperCase()}</a>)}</div>
+        </section>
         <AccountSecurity key={data.user.id}/>
         <Complaints key={data.user.id}/>
         </>

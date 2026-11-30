@@ -102,6 +102,24 @@ test("finance API keeps each resource private and rejects expired or logged-out 
     for (let i = 0; i < 2; i++) assert.equal((await request("/api/complaints", admin.token, "PATCH", { id: complaint.id })).status, 200);
     assert.equal(await db.adminEvent.count({ where: { actor: admin.id, action: "complaint.review", reference: complaint.id } }), 1);
 
+    const extraSession = await store.createSession(b.id);
+    await db.supervision.create({ data: { studentId: b.id, adminId: admin.id, active: true } });
+    assert.equal((await request("/api/profile/archive", "", "POST", { password: passwordChange.newPassword })).status, 401);
+    assert.equal((await request("/api/profile/archive", report, "POST", { password: passwordChange.newPassword }, "https://cross-origin.example.test")).status, 403);
+    assert.equal((await request("/api/profile/archive", admin.token, "POST", { password: admin.password })).status, 403);
+    assert.equal((await request("/api/profile/archive", report, "POST", { password: randomUUID() })).status, 403);
+    assert.equal((await db.user.findUniqueOrThrow({ where: { id: b.id } })).status, "ACTIVE");
+    const archive = await request("/api/profile/archive", report, "POST", { password: passwordChange.newPassword });
+    assert.equal(archive.status, 200);
+    assert.ok(archive.headers.get("set-cookie")?.includes("Max-Age=0"));
+    assert.equal((await db.user.findUniqueOrThrow({ where: { id: b.id } })).status, "ARCHIVED");
+    assert.equal(await db.session.count({ where: { userId: b.id } }), 0);
+    assert.equal((await db.supervision.findUniqueOrThrow({ where: { studentId_adminId: { studentId: b.id, adminId: admin.id } } })).active, false);
+    assert.equal((await request("/api/finance", extraSession)).status, 401);
+    assert.equal((await request("/api/auth/login", "", "POST", { username: b.username, password: passwordChange.newPassword })).status, 403);
+    assert.deepEqual((await store.read(b.id)).data, ledger);
+    assert.equal(await db.adminEvent.count({ where: { actor: b.id, action: "account.self_archive" } }), 1);
+
     const invalidLogin = { username: "qa-" + randomUUID(), password: randomUUID() };
     async function tryLogin() { return (await request("/api/auth/login", "", "POST", invalidLogin)).status; }
     for (let i = 0; i < 8; i++) assert.equal(await tryLogin(), 401);
@@ -113,6 +131,7 @@ test("finance API keeps each resource private and rejects expired or logged-out 
     assert.deepEqual(await health.json(), { status: "ok" });
   } finally {
     await db.adminEvent.deleteMany({ where: { actor: { in: users } } });
+    await db.supervision.deleteMany({ where: { OR: [{ studentId: { in: users } }, { adminId: { in: users } }] } });
     await db.user.deleteMany({ where: { id: { in: users } } });
     await db.$disconnect();
   }

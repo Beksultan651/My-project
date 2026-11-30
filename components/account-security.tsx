@@ -13,6 +13,7 @@ export function AccountSecurity() {
   const [sessions, setSessions] = useState<Session[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState(false);
   const [failure, setFailure] = useState("");
   const [notice, setNotice] = useState("");
   const refresh = useCallback(async (signal?: AbortSignal) => {
@@ -58,6 +59,31 @@ export function AccountSecurity() {
     }
   }
 
+  async function archive(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setFailure("");
+    try {
+      const response = await fetch("/api/profile/archive", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: new FormData(event.currentTarget).get("password") }),
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({})) as { error?: string };
+        setFailure(t(result.error === "archiveAdmin" ? "securityArchiveAdmin" :
+          result.error === "authInvalid" ? "authInvalid" :
+          result.error === "authRate" ? "authRate" : "authError"));
+        return;
+      }
+      const signedOut = await logout();
+      if (!signedOut) window.location.replace("/login");
+    } catch {
+      setFailure(t("serverUnavailable"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
   return <section className="panel space-y-4">
     <h2>{t("securityTitle")}</h2>
@@ -78,6 +104,18 @@ export function AccountSecurity() {
       </ul>
     </div>
     <button type="button" className="button button-outline" disabled={busy} onClick={() => setConfirm(true)}>{t("securitySignOutAll")}</button>
+    <button type="button" className="button button-outline" disabled={busy} onClick={() => { setFailure(""); setArchiveOpen(true); }}>{t("securityArchive")}</button>
+    {archiveOpen && <Modal open title={t("securityArchive")} onClose={() => { if (!busy) { setArchiveOpen(false); setFailure(""); } }}>
+      <p>{t("securityArchiveDetail")}</p>
+      <form className="form-stack" onSubmit={archive}>
+        <label>{t("securityCurrentPassword")}<input required name="password" type="password" minLength={12} maxLength={128} autoComplete="current-password" /></label>
+        {failure && <p role="alert" className="form-error">{failure}</p>}
+        <div className="modal-actions">
+          <button type="button" className="button button-outline" disabled={busy} onClick={() => setArchiveOpen(false)}>{t("cancel")}</button>
+          <button type="submit" className="button button-primary" disabled={busy}>{t("securityArchive")}</button>
+        </div>
+      </form>
+    </Modal>}
     {confirm && <Modal open title={t("securitySignOutAll")} onClose={() => { if (!busy) setConfirm(false); }}>
       <p>{t("securityConfirm")}</p>
       <div className="modal-actions">

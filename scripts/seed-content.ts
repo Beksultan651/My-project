@@ -8,20 +8,22 @@ try {
   for (const [position, track] of catalog.entries()) {
     await db.$transaction(async tx => {
       const metadata = { title: track.title, position, isBonus: track.isBonus, published: true };
-      const savedTrack = await tx.track.upsert({ where: { slug: track.slug }, create: { id: track.slug, slug: track.slug, ...metadata }, update: metadata });
+      const savedTrack = await tx.track.findUnique({ where: { id: track.slug } }) ??
+        await tx.track.upsert({ where: { slug: track.slug }, create: { id: track.slug, slug: track.slug, ...metadata }, update: {} });
       const moduleId = track.slug + "-core";
       await tx.courseModule.upsert({ where: { id: moduleId },
-        create: { id: moduleId, trackId: savedTrack.id, title: track.title }, update: { title: track.title } });
+        create: { id: moduleId, trackId: savedTrack.id, title: track.title }, update: {} });
       for (const [index, lesson] of track.lessons.entries()) {
         const values = { moduleId, title: lesson.title, position: index, published: true,
           contentKk: lesson.text.kk, contentRu: lesson.text.ru, contentEn: lesson.text.en,
           sourceUrl: lesson.sourceUrl, lastReviewed: lesson.lastReviewed };
+        if (await tx.lesson.findFirst({ where:{OR:[{id:lesson.slug},{slug:lesson.slug}]}, select:{id:true} })) continue;
         const record = await tx.lesson.upsert({ where: { slug: lesson.slug },
-          create: { id: lesson.slug, slug: lesson.slug, ...values }, update: values });
+          create: { id: lesson.slug, slug: lesson.slug, ...values }, update: {} });
         await tx.quiz.upsert({ where: { lessonId: record.id }, create: { lessonId: record.id }, update: {} });
         const id = record.id + "-q1";
         const content = { prompt: lesson.prompt, choices: lesson.choices, correct: lesson.correct, explanation: lesson.explanation };
-        await tx.quizQuestion.upsert({ where: { id }, create: { id, quizId: record.id, ...content }, update: content });
+        await tx.quizQuestion.upsert({ where: { id }, create: { id, quizId: record.id, ...content }, update: {} });
       }
     }, { timeout: 45000 });
   }

@@ -30,7 +30,13 @@ export function Modal({ open, onClose, title, description, children, wide = fals
     }
     if (!open && dialog?.open) dialog.close();
   }, [open]);
-  return <dialog ref={ref} className={wide ? "modal modal-wide" : "modal"} aria-labelledby={id} onCancel={(event) => { event.preventDefault(); onClose(); }} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}><div className="modal-content"><div className="modal-heading"><div><h2 id={id}>{title}</h2>{description && <p>{description}</p>}</div><button className="icon-button" onClick={onClose} aria-label={t("close")}><Icon name="close"/></button></div>{children}</div></dialog>;
+  return <dialog ref={ref} className={wide ? "modal modal-wide" : "modal"} aria-labelledby={id} aria-describedby={description ? id+"-description" : undefined} onKeyDown={event=>{
+    if(event.key!=="Tab")return;
+    const controls=Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled),a[href],input:not(:disabled),textarea:not(:disabled),select:not(:disabled),[tabindex="0"]')).filter(el=>el.tabIndex>=0 && el.getClientRects().length);
+    const first=controls[0],last=controls.at(-1);
+    if(event.shiftKey && document.activeElement===first){event.preventDefault();last?.focus();}
+    else if(!event.shiftKey && document.activeElement===last){event.preventDefault();first?.focus();}
+  }} onCancel={(event) => { event.preventDefault(); onClose(); }} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}><div className="modal-content"><div className="modal-heading"><div><h2 id={id}>{title}</h2>{description && <p id={id+"-description"}>{description}</p>}</div><button className="icon-button" onClick={onClose} aria-label={t("close")}><Icon name="close"/></button></div>{children}</div></dialog>;
 }
 export function TransactionList({ transactions, onDelete, onEdit }: { transactions: Transaction[]; onDelete?: (item: Transaction) => void; onEdit?: (item: Transaction) => void }) {
   const { t, money, date } = useI18n();

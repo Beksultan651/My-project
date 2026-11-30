@@ -36,6 +36,53 @@ async function handle(request: Request) {
   }
 
   const body = await readJson(request, 131072);
+  if(request.method==="PATCH"){
+    if(!body || Object.keys(body).length!==3 || typeof body.id!=="string" || !body.id || body.id.length>100 ||
+      typeof body.published!=="boolean" || !["module","quiz"].includes(String(body.kind))) return json({},400);
+    const {id,published}=body;
+    return db.$transaction(async tx=>{
+      if(body.kind==="module") await tx.courseModule.update({where:{id},data:{published}});
+      else await tx.quiz.update({where:{lessonId:id},data:{published}});
+      await tx.adminEvent.create({data:{actor:viewer.id,student:"",action:"academy."+body.kind+(published?".publish":".unpublish"),reference:id}});
+      return json({id,published});
+    });
+  }
+  if (body?.kind === "question" && (request.method === "PUT" || request.method === "DELETE")) {
+    const { lessonId, id } = body;
+    if (typeof lessonId !== "string" || !lessonId || lessonId.length > 100 ||
+        (id !== undefined && (typeof id !== "string" || !id || id.length > 110))) return json({}, 400);
+    return db.$transaction(async tx => {
+      const locked = await tx.$queryRaw<{id:string}[]>`SELECT id FROM "Lesson" WHERE id = ${lessonId} FOR UPDATE`;
+      if (!locked.length) return json({}, 404);
+      const existing = id ? await tx.quizQuestion.findFirst({ where: { id, quizId: lessonId } }) : null;
+      if (id && !existing) return json({}, 404);
+      let reference = existing?.id ?? randomUUID();
+      if (request.method === "DELETE") {
+        if (!existing || Object.keys(body).some(k => !["kind","lessonId","id"].includes(k))) return json({}, 400);
+        if (await tx.lessonProgress.count({where:{lessonId}})) return json({},409);
+        await tx.quizQuestion.delete({where:{id: existing.id}});
+        if (!await tx.quizQuestion.count({where:{quizId: lessonId}})) await tx.quiz.delete({where:{lessonId}});
+      } else {
+        const { prompt, explanation, choices, correct, position } = body;
+        if (Object.keys(body).some(k => !["kind","lessonId","id","prompt","explanation","choices","correct","position"].includes(k)) ||
+            !translations(prompt,500) || !translations(explanation,1000) || !Array.isArray(choices) ||
+            choices.length < 2 || choices.length > 8 || !choices.every(v => translations(v,200)) ||
+            typeof correct !== "number" || !Number.isInteger(correct) || correct < 0 || correct >= choices.length ||
+            typeof position !== "number" || !Number.isInteger(position) || position < 0 || position > 10000) return json({},400);
+        if (!existing && await tx.quizQuestion.count({where:{quizId:lessonId}}) >= 30) return json({},409);
+        const data = { prompt, explanation, correct, position,
+          choices: Object.fromEntries(languageKeys.map(lang=>[lang,choices.map(v=>v[lang])])) };
+        if (existing) await tx.quizQuestion.update({where:{id:existing.id},data});
+        else {
+          await tx.quiz.upsert({where:{lessonId},create:{lessonId},update:{}});
+          const saved = await tx.quizQuestion.create({data:{...data, quizId:lessonId, id:reference}});
+          reference = saved.id;
+        }
+      }
+      await tx.adminEvent.create({data:{actor:viewer.id,student:"",action:"academy.question."+request.method.toLowerCase(),reference}});
+      return json({id:reference},request.method==="PUT" && !existing ? 201 : 200);
+    });
+  }
   if (request.method === "DELETE") {
     if (!body || Object.keys(body).length !== 2 || !["track", "module", "lesson", "quiz"].includes(String(body.kind)) ||
         typeof body.id !== "string" || !body.id || body.id.length > 100) return json({}, 400);
@@ -59,7 +106,7 @@ async function handle(request: Request) {
       return json({ id });
     });
   }
-  if (!body || !["track", "module", "lesson"].some(kind => kind === body.kind) ||
+  if (request.method !== "POST" || !body || !["track", "module", "lesson"].some(kind => kind === body.kind) ||
       !translations(body.title, 120) || !Number.isInteger(body.position) || Number(body.position) < 0 ||
       Number(body.position) > 10000 || (body.id !== undefined && (typeof body.id !== "string" || body.id.length > 100))) return json({}, 400);
   const id = typeof body.id === "string" ? body.id : randomUUID();
@@ -138,4 +185,4 @@ async function endpoint(request: Request) {
     return json({}, code === "P2025" ? 404 : code === "P2002" || (code === "P2003" && request.method === "DELETE") ? 409 : code === "P2003" ? 400 : 503);
   }
 }
-export { endpoint as GET, endpoint as POST, endpoint as DELETE };
+export { endpoint as GET, endpoint as POST, endpoint as PUT, endpoint as PATCH, endpoint as DELETE };

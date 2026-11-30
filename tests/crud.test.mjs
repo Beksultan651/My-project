@@ -157,7 +157,10 @@ test("бұрынғы сервер JSON дерегі оқылады", async () =>
   }
 });
 
-test("сұраулар тек өз мекенжайынан қабылданады және HTTPS cookie қорғалады", () => {
+test("сұраулар тек өз мекенжайынан қабылданады және HTTPS cookie қорғалады", t => {
+  const previous = process.env.QARJY_ORIGIN;
+  process.env.QARJY_ORIGIN = "https://finance.example";
+  t.after(() => { if (previous === undefined) delete process.env.QARJY_ORIGIN; else process.env.QARJY_ORIGIN = previous; });
   const first = new Request("https://finance.example/api/finance", { headers: { origin: "https://finance.example" } });
   assert.equal(sameOrigin(first), true);
   assert.equal(sameOrigin(new Request(first.url, { headers: { origin: "https://other.example" } })), false);
