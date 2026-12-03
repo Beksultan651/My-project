@@ -73,6 +73,8 @@ export default function SupervisionPage() {
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const [directoryScope, setDirectoryScope] = useState<"all" | "consent">("all");
+  const [demoAnswer, setDemoAnswer] = useState("");
+  const [demoResult, setDemoResult] = useState<"correct" | "retry" | null>(null);
   const [panel, setPanel] = useState<string>("Шолу"),
     [search, setSearch] = useState(""),
     [active, setActive] = useState(false),
@@ -282,6 +284,76 @@ export default function SupervisionPage() {
         title={admin ? "Әкімші панелі" : "Менің оқу кабинетім"}
         description="Виртуалды қаражат және пайдаланушы енгізген оқу операциялары. Сомалар теңгемен есептеледі."
       />
+      {!admin && (
+        <details className="panel space-y-4" open>
+          <summary className="cursor-pointer font-semibold">Оқу кабинетінің мысалдары</summary>
+          <p>Төмендегі оқу мысалдарын әкімшіге қосылмай қарай аласыз.</p>
+          <div className="grid gap-4 md:grid-cols-3">
+            <section>
+              <h2 className="font-semibold">Тапсырмалар</h2>
+              <ol className="list-decimal space-y-1 pl-5">
+                <li>Бір апталық шығындарды санаттарға бөліңіз.</li>
+                <li>
+                  Кітапқа 12 000 ₸ жинау үшін төрт аптаға жоспар құрыңыз.
+                  <form className="form-stack mt-2" onSubmit={event=>{
+                    event.preventDefault();
+                    setDemoResult(Number(demoAnswer)===3000?"correct":"retry");
+                  }}>
+                    <label>Аптасына қанша теңге жинау керек?
+                      <input type="number" min={1} max={12000} step={1} required value={demoAnswer}
+                        onChange={event=>{setDemoAnswer(event.target.value);setDemoResult(null);}} />
+                    </label>
+                    <button className="button button-outline" type="submit">Жауапты тексеру</button>
+                    {demoResult&&<p role="status">{demoResult==="correct"
+                      ?"Дұрыс! 3 000 ₸ × 4 апта = 12 000 ₸."
+                      :"Тағы бір рет есептеңіз. Жалпы соманы төрт аптаға бөліңіз."}</p>}
+                  </form>
+                </li>
+                <li>Жоспарланған және жұмсалған соманы салыстырыңыз.</li>
+                <li>Тұрақты және өзгермелі шығындарды ажыратыңыз.</li>
+                <li>Апталық жолақыны бір айға есептеңіз.</li>
+                <li>Күтпеген шығынға арналған қордың мақсатын белгілеңіз.</li>
+                <li>Екі дүкендегі тауардың бірлік бағасын салыстырыңыз.</li>
+                <li>Айлық жазылымдардың бір жылдық құнын есептеңіз.</li>
+                <li>Қажетті шығын мен қалауыңыз бойынша шығынды бөліңіз.</li>
+                <li>Бір аптаға жоспар құрып, соңында нақты нәтижені белгілеңіз.</li>
+              </ol>
+            </section>
+            <section>
+              <h2 className="font-semibold">Хабарлама үлгісі</h2>
+              <p><strong>Тәлімгер:</strong> Көлік шығыны жоспардан асса, келесі аптаға жаңа шек есептеңіз.</p>
+              <p><strong>Оқушы:</strong> Келесі аптада көлік пен тамақ шығындарын бөлек жазамын.</p>
+              <ol start={3} className="list-decimal space-y-1 pl-5">
+                <li>Тәлімгер: Кітапқа жинау жоспарын аптаға бөліп көріңіз.</li>
+                <li>Оқушы: Төрт аптаға 3 000 ₸-ден жоспарладым.</li>
+                <li>Тәлімгер: Қай санатта жоспардан артық жұмсадыңыз?</li>
+                <li>Оқушы: Тамақ санатында 500 ₸ артық шықты.</li>
+                <li>Тәлімгер: Келесі бюджетке күтпеген шығын жолын қосыңыз.</li>
+                <li>Оқушы: Қорға 1 500 ₸ бөлдім.</li>
+                <li>Тәлімгер: Жазылымның айлық және жылдық бағасын салыстырыңыз.</li>
+                <li>Оқушы: Жылдық соманы есептеп, бюджетке енгіздім.</li>
+              </ol>
+            </section>
+            <section>
+              <h2 className="font-semibold">Оқу бюджеті және талдау</h2>
+              <p>Апталық шартты бюджет — 20 000 ₸.</p>
+              <ul className="list-disc pl-5">
+                <li>Автобус — 1 200 ₸</li>
+                <li>Метро — 800 ₸</li>
+                <li>Жол картасын толықтыру — 2 000 ₸</li>
+                <li>Азық-түлік — 2 500 ₸</li>
+                <li>Түскі ас — 2 000 ₸</li>
+                <li>Жеміс — 1 200 ₸</li>
+                <li>Сусын — 800 ₸</li>
+                <li>Дәптер — 900 ₸</li>
+                <li>Кітап — 2 000 ₸</li>
+                <li>Қалам — 600 ₸</li>
+              </ul>
+              <p>Жұмсалғаны — 14 000 ₸ (70%). Қалғаны — 6 000 ₸.</p>
+            </section>
+          </div>
+        </details>
+      )}
       {error && (
         <p role="alert" className="form-error">
           {error}

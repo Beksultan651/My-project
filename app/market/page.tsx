@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { PageHeading } from "@/components/ui";
 import { useI18n } from "@/components/i18n-provider";
@@ -33,6 +33,13 @@ const words = {
   shareSource:["KASE: акциялар тізімі","KASE: список акций","KASE: shares list"],
   bondSource:["KASE: облигациялар тізімі","KASE: список облигаций","KASE: bonds list"],
   pricesSource:["KASE: бағалы қағаздардың нарықтық бағалары","KASE: рыночные цены ценных бумаг","KASE: securities market prices"],
+  kaseResults:["KASE каталогынан","Из каталога KASE","From the KASE catalog"],
+  kaseEmpty:["Сәйкес құрал табылмады.","Инструменты не найдены.","No matching instruments."],
+  kaseFailed:["Каталог жүктелмеді. KASE сайтынан қарап көріңіз.","Каталог не загрузился. Откройте сайт KASE.","Catalog unavailable. Try the KASE website."],
+  kaseOpen:["KASE каталогын ашу","Открыть каталог KASE","Open KASE catalog"],
+  practice:["Виртуалды портфельде сынау","Попробовать в виртуальном портфеле","Try in virtual portfolio"],
+  practiceNote:["Шартты оқу бағасы мен шарттары. KASE бағалары қолданылмайды.","Условная учебная цена и параметры. Котировки KASE не используются.","Simulated price and terms. KASE quotes are not used."],
+  practiceFailed:["Оқу құралы ашылмады. Қайталап көріңіз.","Не удалось открыть учебный инструмент. Попробуйте ещё раз.","Could not open the practice instrument. Try again."],
 };
 export default function Market() {
   const {locale,t}=useI18n(), language=locale==="kk"?0:locale==="ru"?1:2;
@@ -41,6 +48,26 @@ export default function Market() {
   const [data,setData]=useState<Data|null>(null),[symbol,setSymbol]=useState(""),[search,setSearch]=useState(""),[kind,setKind]=useState(""),[sort,setSort]=useState("symbol");
   const [range,setRange]=useState(30),[quantity,setQuantity]=useState("1"),[buy,setBuy]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(false),[success,setSuccess]=useState(false);
   const [intent,setIntent]=useState<{payload:string;id:string}|null>(null);
+  const kaseQuery=search.trim();
+  const [kase,setKase]=useState<{query:string; locale:string; items:{ticker:string;name:string;type:string;practice:boolean}[]; failed:boolean}|null>(null);
+  const [practiceBusy,setPracticeBusy]=useState(false);
+  const [practiceError,setPracticeError]=useState(false);
+  const orderForm=useRef<HTMLFormElement>(null);
+  useEffect(()=>{
+    if(kaseQuery.length<2)return;
+    const controller=new AbortController();
+    const timer=setTimeout(async ()=>{
+      try {
+        const response=await fetch("/api/market/kase?"+new URLSearchParams({q:kaseQuery,lang:locale}),{signal:controller.signal});
+        if(!response.ok)throw new Error();
+        const {items}=await response.json();
+        if(!controller.signal.aborted)setKase({query:kaseQuery,locale,items,failed:false});
+      } catch {
+        if(!controller.signal.aborted)setKase({query:kaseQuery,locale,items:[],failed:true});
+      }
+    },350);
+    return ()=>{clearTimeout(timer);controller.abort();};
+  },[kaseQuery,locale]);
   const refresh=useCallback(async(selected:string,signal?:AbortSignal)=>{
     const r=await fetch("/api/market"+(selected?"?symbol="+encodeURIComponent(selected):""),{signal,cache:"no-store"});
     if(!r.ok)throw Error();
@@ -55,10 +82,12 @@ export default function Market() {
     return (n<0n?"−":"")+f.format(x/100n)+sep+String(x%100n).padStart(2,"0")+" ₸";
   }
   const instrument=data?.market.find(i=>i.symbol===symbol);
+  const heldQuantity=data?.positions.find(position=>position.symbol===symbol)?.quantity??0;
   const count=/^\d{1,5}$/.test(quantity)&&Number(quantity)>0&&Number(quantity)<=10000?Number(quantity):0;
   const gross=instrument?BigInt(instrument.price)*BigInt(count):0n,fee=feeFor(gross,data?.feeBps??0);
   const value=(data?.positions??[]).reduce((n,p)=>n+BigInt(p.value),BigInt(data?.cash??"0"));
-  const portfolioParts=[{key:"cash",name:label("cash"),amount:BigInt(data?.cash??"0")},...(data?.positions??[]).map(p=>({key:p.symbol,name:p.symbol+" · "+p.sector,amount:BigInt(p.value)}))].filter(p=>p.amount>0n);
+  const displayTicker=(ticker:string)=>data?.market.find(item=>item.symbol===ticker&&item.sector==="KASE simulation")?.name??ticker;
+  const portfolioParts=[{key:"cash",name:label("cash"),amount:BigInt(data?.cash??"0")},...(data?.positions??[]).map(p=>({key:p.symbol,name:displayTicker(p.symbol),amount:BigInt(p.value)}))].filter(p=>p.amount>0n);
   const circumference=2*Math.PI*47,circumferenceUnits=BigInt(Math.round(circumference*1_000_000));
   let chartProgress=0n;
   const portfolioSegments=portfolioParts.map((part,index)=>{
@@ -72,8 +101,30 @@ export default function Market() {
   if(sort==="price")list.sort((a,b)=>BigInt(a.price)<BigInt(b.price)?-1:BigInt(a.price)>BigInt(b.price)?1:a.symbol.localeCompare(b.symbol));
   const chart=data?.chart.slice(-range)??[], maximum=chart.reduce((m,x)=>BigInt(x.value)>m?BigInt(x.value):m,1n);
   const points=chart.map((x,i)=>Math.round(i*400/Math.max(1,chart.length-1))+","+(120-Number(BigInt(x.value)*112n/maximum))).join(" ");
+  async function openPractice(ticker:string) {
+    if(practiceBusy || busy)return;
+    setPracticeBusy(true);
+    setPracticeError(false);
+    try {
+      const response=await fetch("/api/market",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({action:"practice",ticker}),
+      });
+      if(!response.ok)throw new Error();
+      const {symbol:practiceSymbol}=await response.json() as {symbol:string};
+      await refresh(practiceSymbol);
+      setSymbol(practiceSymbol);
+      setBuy(true);
+      setQuantity("1");
+      setSuccess(false);
+    } catch {
+      setPracticeError(true);
+    } finally {
+      setPracticeBusy(false);
+    }
+  }
   async function submit() {
-    if(!instrument||!count||busy)return;
+    if(!instrument||!count||busy||(!buy&&count>heldQuantity))return;
     setBusy(true);setError(false);setSuccess(false);
     const order={symbol,isBuy:buy,quantity:count},payload=JSON.stringify(order),id=intent?.payload===payload?intent.id:createRecordId();
     setIntent({payload,id});
@@ -93,12 +144,24 @@ export default function Market() {
           <label>{label("sort")}<select value={sort} onChange={e=>setSort(e.target.value)}><option value="symbol">{label("symbol")}</option><option value="price">{label("price")}</option></select></label>
           <label>{t("transactionType")}<select value={kind} onChange={e=>setKind(e.target.value)}><option value="">{label("all")}</option><option value="STOCK">{label("stocks")}</option><option value="BOND">{label("bonds")}</option></select></label></div>
           <ul>{list.map(i=><li className="flex justify-between gap-3 border-b py-2" key={i.symbol}><button className="text-link" type="button" onClick={()=>{setSymbol(i.symbol);void refresh(i.symbol).catch(()=>setError(true));}}>{i.symbol} · {i.name}</button><span>{money(i.price)}</span></li>)}</ul>
+          {kaseQuery.length>=2&&<section className="space-y-2" aria-label={label("kaseResults")}>
+            <h2>{label("kaseResults")}</h2>
+            {kase?.query!==kaseQuery||kase.locale!==locale?<p role="status">{t("loading")}</p>:kase.failed?<p role="status">{label("kaseFailed")}</p>:kase.items.length===0?<p role="status">{label("kaseEmpty")}</p>:
+              <ul>{kase.items.map(item=><li className="border-b py-2" key={item.ticker}>
+                <strong>{item.ticker}</strong> · {item.name}<br/><small>{item.type}</small>
+                {item.practice&&<div><button type="button" className="button button-outline" disabled={practiceBusy||busy} onClick={()=>void openPractice(item.ticker)}>{label("practice")}</button></div>}
+              </li>)}</ul>}
+            {practiceError&&<p role="alert" className="form-error">{label("practiceFailed")}</p>}
+            <a className="text-link" href={`https://kase.kz/${kaseLocale}/investors/instruments/all/`} target="_blank" rel="noopener noreferrer">{label("kaseOpen")}</a>
+          </section>}
         </section>
-        {instrument&&<section className="panel space-y-4"><h2>{instrument.name} · {instrument.symbol}</h2><p>{instrument.sector} · {label(instrument.kind==="STOCK"?"stocks":"bonds")}</p><p>{label(instrument.kind==="STOCK"?"driverStock":"driverBond")}</p><Link className="text-link" href="/learn">{t("readLesson")}</Link>
+        {instrument&&<section className="panel space-y-4"><h2>{instrument.name}{instrument.sector!=="KASE simulation"&&" · "+instrument.symbol}</h2>
+          {instrument.sector==="KASE simulation"&&<p className="info-note">{label("practiceNote")}</p>}
+          <p>{label(instrument.kind==="STOCK"?"stocks":"bonds")}</p><p>{label(instrument.kind==="STOCK"?"driverStock":"driverBond")}</p><Link className="text-link" href="/learn">{t("readLesson")}</Link>
           <div className="flex flex-wrap gap-2">{[[2,"1D"],[7,"1W"],[30,"1M"],[365,label("all")]].map(([n,l])=><button type="button" key={n} className={"button "+(range===n?"button-primary":"button-outline")} onClick={()=>setRange(Number(n))}>{l}</button>)}</div>
           {chart.length>0&&<figure><svg viewBox="0 0 400 130" role="img" aria-label={label("price")} className="w-full text-green-600"><polyline points={points} stroke="currentColor" strokeWidth="3" fill="none"/></svg><figcaption>{chart[0].date} · {money(chart[0].value)} → {chart.at(-1)?.date} · {money(chart.at(-1)!.value)}</figcaption></figure>}
-          <form className="form-stack" onSubmit={e=>{e.preventDefault();void submit();}}><label>{t("transactionType")}<select value={String(buy)} onChange={e=>setBuy(e.target.value==="true")}><option value="true">{label("buy")}</option><option value="false">{label("sell")}</option></select></label>
-            <label>{label("quantity")}<input type="number" min={1} max={10000} required value={quantity} onChange={e=>setQuantity(e.target.value)}/></label><p>{label("fee")} {money(fee)} · {label("total")} {money(buy?gross+fee:gross-fee)}</p><button className="button button-primary" disabled={busy||!count||!gross}>{label("submit")}</button></form>{success&&<p role="status">{label("success")}</p>}
+          <form ref={orderForm} className="form-stack" onSubmit={e=>{e.preventDefault();void submit();}}><label>{t("transactionType")}<select value={String(buy)} onChange={e=>setBuy(e.target.value==="true")}><option value="true">{label("buy")}</option><option value="false">{label("sell")}</option></select></label>
+            <label>{label("quantity")}<input type="number" min={1} max={buy?10000:Math.min(heldQuantity,10000)} required value={quantity} onChange={e=>setQuantity(e.target.value)}/></label><p>{label("fee")} {money(fee)} · {label("total")} {money(buy?gross+fee:gross-fee)}</p><button className="button button-primary" disabled={busy||practiceBusy||!count||!gross||(!buy&&count>heldQuantity)}>{label("submit")}</button></form>{success&&<p role="status">{label("success")}</p>}
         </section>}
       </div>
       <section className="panel space-y-4"><h2>{label("portfolio")}</h2>{data.positions.length===1&&<p>{label("concentration")}</p>}
@@ -109,7 +172,17 @@ export default function Market() {
           </svg><figcaption className="sr-only">{label("portfolioMix")}</figcaption></figure>
           <ul className="space-y-2">{portfolioSegments.map((segment,index)=><li key={segment.key} className="flex items-center gap-2"><span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-full" style={{backgroundColor:palette[index%palette.length]}}/><span className="min-w-0 flex-1">{segment.name}</span><strong className="whitespace-nowrap">{money(segment.amount)} · {percent(segment.percentTenths)}</strong></li>)}</ul>
         </div>:<p role="status">{label("portfolioEmpty")}</p>}
-        {data.positions.map(p=><p key={p.symbol}>{p.symbol} · {p.sector} · {p.quantity} · {money(p.value)} · {label("profit")} {money(BigInt(p.value)-BigInt(p.cost))}</p>)}
+        {data.positions.map(p=><div className="flex flex-wrap items-center justify-between gap-2" key={p.symbol}>
+          <p>{displayTicker(p.symbol)} · {p.quantity} · {money(p.value)} · {label("profit")} {money(BigInt(p.value)-BigInt(p.cost))}</p>
+          <button type="button" className="button button-outline" disabled={busy||practiceBusy||!data.market.some(item=>item.symbol===p.symbol)} onClick={()=>{
+            setSymbol(p.symbol);
+            setBuy(false);
+            setQuantity("1");
+            setSuccess(false);
+            void refresh(p.symbol).catch(()=>setError(true));
+            requestAnimationFrame(()=>orderForm.current?.querySelector("input")?.focus());
+          }}>{label("sell")}</button>
+        </div>)}
       </section>
       <section className="panel space-y-3"><h2>{label("sources")}</h2><p>{label("sourcesNote")}</p><ul className="space-y-2">
         <li><a className="text-link" href={`https://kase.kz/${kaseLocale}/investors/instruments/shares`} target="_blank" rel="noopener noreferrer">{label("shareSource")}</a></li>
