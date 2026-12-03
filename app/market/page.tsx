@@ -26,10 +26,18 @@ const words = {
   driverStock:["Баға ойдан шығарылған бағыт пен сценарий бойынша өзгереді.","Цена меняется по условному тренду и сценарию.","Price follows a fictional trend and scenario."],
   driverBond:["Баға болашақ купондар мен өтеу сомасынан есептеледі.","Цена рассчитывается из будущих купонов и погашения.","Price reflects discounted future coupons and principal."],
   concentration:["Бір құралға тәуелділік жоғары. Басқа оқу құралдарымен салыстырыңыз.","Портфель зависит от одного инструмента. Сравните учебные инструменты.","This portfolio depends on one instrument. Compare educational assets."],
+  portfolioMix:["Портфель құрамы","Состав портфеля","Portfolio allocation"],
+  portfolioEmpty:["Портфельде әзірге виртуалды қаражат жоқ.","В портфеле пока нет виртуальных средств.","There is no virtual cash in the portfolio yet."],
+  sources:["Нақты нарықты зерттеу сілтемелері","Ссылки для изучения реального рынка","Links to explore the real market"],
+  sourcesNote:["Симулятордағы компаниялар мен бағалар оқу үшін шартты түрде жасалған. Төмендегі KASE беттерінен нақты бағалы қағаздар мен жарияланған нарық деректерін өзіңіз зерттей аласыз. Бұл сілтемелер симулятор тикерлеріне баға бермейді.","Компании и цены в симуляторе условны и используются для обучения. На страницах KASE ниже можно самостоятельно изучать реальные ценные бумаги и опубликованные рыночные данные. Эти ссылки не задают цены для тикеров симулятора.","Companies and prices in this simulator are fictional and used for learning. Use the KASE pages below to explore real securities and published market data. These links do not provide prices for simulator tickers."],
+  shareSource:["KASE: акциялар тізімі","KASE: список акций","KASE: shares list"],
+  bondSource:["KASE: облигациялар тізімі","KASE: список облигаций","KASE: bonds list"],
+  pricesSource:["KASE: бағалы қағаздардың нарықтық бағалары","KASE: рыночные цены ценных бумаг","KASE: securities market prices"],
 };
 export default function Market() {
   const {locale,t}=useI18n(), language=locale==="kk"?0:locale==="ru"?1:2;
   const label=(key:keyof typeof words)=>words[key][language];
+  const kaseLocale=language===0?"kz":language===1?"ru":"en";
   const [data,setData]=useState<Data|null>(null),[symbol,setSymbol]=useState(""),[search,setSearch]=useState(""),[kind,setKind]=useState(""),[sort,setSort]=useState("symbol");
   const [range,setRange]=useState(30),[quantity,setQuantity]=useState("1"),[buy,setBuy]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(false),[success,setSuccess]=useState(false);
   const [intent,setIntent]=useState<{payload:string;id:string}|null>(null);
@@ -50,6 +58,16 @@ export default function Market() {
   const count=/^\d{1,5}$/.test(quantity)&&Number(quantity)>0&&Number(quantity)<=10000?Number(quantity):0;
   const gross=instrument?BigInt(instrument.price)*BigInt(count):0n,fee=feeFor(gross,data?.feeBps??0);
   const value=(data?.positions??[]).reduce((n,p)=>n+BigInt(p.value),BigInt(data?.cash??"0"));
+  const portfolioParts=[{key:"cash",name:label("cash"),amount:BigInt(data?.cash??"0")},...(data?.positions??[]).map(p=>({key:p.symbol,name:p.symbol+" · "+p.sector,amount:BigInt(p.value)}))].filter(p=>p.amount>0n);
+  const circumference=2*Math.PI*47,circumferenceUnits=BigInt(Math.round(circumference*1_000_000));
+  let chartProgress=0n;
+  const portfolioSegments=portfolioParts.map((part,index)=>{
+    const size=index===portfolioParts.length-1?circumferenceUnits-chartProgress:part.amount*circumferenceUnits/value;
+    const offset=chartProgress;chartProgress+=size;
+    return {...part,dash:Number(size)/1_000_000,offset:-Number(offset)/1_000_000,percentTenths:Number((part.amount*1_000n+value/2n)/value)};
+  });
+  const palette=["#166534","#0f766e","#1d4ed8","#a16207","#7e22ce","#be123c","#475569"];
+  function percent(tenths:number){return new Intl.NumberFormat(locale,{minimumFractionDigits:1,maximumFractionDigits:1}).format(tenths/10)+"%";}
   const list=(data?.market??[]).filter(i=>(!kind||i.kind===kind)&&(i.symbol+" "+i.name).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
   if(sort==="price")list.sort((a,b)=>BigInt(a.price)<BigInt(b.price)?-1:BigInt(a.price)>BigInt(b.price)?1:a.symbol.localeCompare(b.symbol));
   const chart=data?.chart.slice(-range)??[], maximum=chart.reduce((m,x)=>BigInt(x.value)>m?BigInt(x.value):m,1n);
@@ -83,7 +101,21 @@ export default function Market() {
             <label>{label("quantity")}<input type="number" min={1} max={10000} required value={quantity} onChange={e=>setQuantity(e.target.value)}/></label><p>{label("fee")} {money(fee)} · {label("total")} {money(buy?gross+fee:gross-fee)}</p><button className="button button-primary" disabled={busy||!count||!gross}>{label("submit")}</button></form>{success&&<p role="status">{label("success")}</p>}
         </section>}
       </div>
-      <section className="panel space-y-3"><h2>{label("portfolio")}</h2>{data.positions.length===1&&<p>{label("concentration")}</p>}{data.positions.map(p=><div key={p.symbol}><p>{p.symbol} · {p.sector} · {p.quantity} · {money(p.value)} · {label("profit")} {money(BigInt(p.value)-BigInt(p.cost))}</p><progress className="w-full" max={100} value={value>0n?Number(BigInt(p.value)*100n/value):0}/></div>)}</section>
+      <section className="panel space-y-4"><h2>{label("portfolio")}</h2>{data.positions.length===1&&<p>{label("concentration")}</p>}
+        {portfolioSegments.length>0?<div className="grid items-center gap-5 sm:grid-cols-[160px_1fr]">
+          <figure className="mx-auto w-40"><svg viewBox="0 0 120 120" role="img" aria-label={label("portfolioMix")+": "+portfolioSegments.map(s=>s.name+" "+percent(s.percentTenths)).join(", ")} className="w-full">
+            <circle cx="60" cy="60" r="47" fill="none" stroke="#e2e8f0" strokeWidth="17"/>
+            {portfolioSegments.map((segment,index)=><circle key={segment.key} cx="60" cy="60" r="47" fill="none" stroke={palette[index%palette.length]} strokeWidth="17" strokeDasharray={`${segment.dash} ${circumference-segment.dash}`} strokeDashoffset={segment.offset} transform="rotate(-90 60 60)"/>)}
+          </svg><figcaption className="sr-only">{label("portfolioMix")}</figcaption></figure>
+          <ul className="space-y-2">{portfolioSegments.map((segment,index)=><li key={segment.key} className="flex items-center gap-2"><span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-full" style={{backgroundColor:palette[index%palette.length]}}/><span className="min-w-0 flex-1">{segment.name}</span><strong className="whitespace-nowrap">{money(segment.amount)} · {percent(segment.percentTenths)}</strong></li>)}</ul>
+        </div>:<p role="status">{label("portfolioEmpty")}</p>}
+        {data.positions.map(p=><p key={p.symbol}>{p.symbol} · {p.sector} · {p.quantity} · {money(p.value)} · {label("profit")} {money(BigInt(p.value)-BigInt(p.cost))}</p>)}
+      </section>
+      <section className="panel space-y-3"><h2>{label("sources")}</h2><p>{label("sourcesNote")}</p><ul className="space-y-2">
+        <li><a className="text-link" href={`https://kase.kz/${kaseLocale}/investors/instruments/shares`} target="_blank" rel="noopener noreferrer">{label("shareSource")}</a></li>
+        <li><a className="text-link" href={`https://kase.kz/${kaseLocale}/investors/instruments/bonds`} target="_blank" rel="noopener noreferrer">{label("bondSource")}</a></li>
+        <li><a className="text-link" href="https://kase.kz/en/information/market-prices" target="_blank" rel="noopener noreferrer">{label("pricesSource")}</a></li>
+      </ul></section>
       <section className="panel space-y-3"><h2>{label("history")}</h2>{data.orders.map(o=><p key={o.id}>{o.createdAt.slice(0,10)} · {o.symbol} · {label(o.isBuy?"buy":"sell")} · {o.quantity} × {money(o.price)}</p>)}<h3>{label("payments")}</h3>{data.payments.map(p=><p key={p.symbol+p.period}>{p.symbol} · {p.period} · {money(p.amount)}</p>)}</section>
     </>}
   </div>;

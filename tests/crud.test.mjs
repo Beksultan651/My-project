@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { emptyData, goalProgress, STORAGE_KEY, totals } from "../lib/finance.ts";
-import { applyFinanceAction, currencyLedger } from "../lib/finance-records.ts";
+import { applyFinanceAction, contributionGoalId, contributionTransactionId, currencyLedger, savingsCategoryId } from "../lib/finance-records.ts";
 import { commitFinance, decodeFinance, defaultAccountId, isFinanceData, newFinance } from "../lib/finance-storage.ts";
 import { readServerFinance } from "../lib/server-finance.ts";
 import { allowAttempt, sameOrigin, sessionCookie } from "../lib/finance-http.ts";
@@ -173,4 +173,74 @@ test("кіру әрекеттерінің саны шектеледі", () => {
   assert.equal(allowAttempt(key, 2), true);
   assert.equal(allowAttempt(key, 2), true);
   assert.equal(allowAttempt(key, 2), false);
+});
+
+
+test("жинаққа жарна шоттан алынады және өңдеу мен өшіруде сәйкестік сақталады", () => {
+  const storage = storageWith();
+  ok(save(storage, { collection: "accounts", next: checking }));
+  ok(save(storage, { collection: "goals", next: goal }));
+  const transfer = { ...salary, id: contributionTransactionId(goal.id, "first"), categoryId: savingsCategoryId,
+    type: "expense", amount: 20000, description: "Жинақ: кітап" };
+  let data = ok(save(storage, { collection: "contributions", goal, transaction: transfer }));
+  assert.equal(contributionGoalId(transfer), goal.id);
+  assert.equal(data.goals[0].savedAmount, 30000);
+  assert.equal(totals(data.transactions.filter(t => t.accountId === checking.id), checking.initialBalance).balance, 230000);
+  assert.equal(data.transactions[0].accountId, checking.id);
+  assert.deepEqual(decodeFinance(storage.getItem(STORAGE_KEY), now), data);
+  assert.equal(save(storage, { collection: "contributions", goal, transaction: { ...transfer, id: contributionTransactionId(goal.id, "second") } }).error, "recordChanged");
+  assert.equal(save(storage, { collection: "goals", previous: data.goals[0], next: { ...data.goals[0], savedAmount: 1000 } }).error, "goalLinkedMinimum");
+  const updated = { ...transfer, amount: 30000 };
+  data = ok(save(storage, { collection: "transactions", previous: transfer, next: updated }));
+  assert.equal(data.goals[0].savedAmount, 40000);
+  assert.equal(totals(data.transactions.filter(t => t.accountId === checking.id), checking.initialBalance).balance, 220000);
+  data = ok(save(storage, { collection: "transactions", previous: updated, next: null }));
+  assert.equal(data.goals[0].savedAmount, 10000);
+  assert.equal(totals(data.transactions.filter(t => t.accountId === checking.id), checking.initialBalance).balance, 250000);
+});
+
+test("жинақ шот валютасын, қалдықты, мақсат шегін және ескі деректі тексереді", () => {
+  const usd = { ...checking, id: "usd", currency: "USD" };
+  const small = { ...checking, id: "small", initialBalance: 1000 };
+  const initial = { ...fallback, accounts: [...fallback.accounts, checking, usd, small], goals: [goal] };
+  const transfer = { ...salary, id: contributionTransactionId(goal.id, "first"), categoryId: savingsCategoryId,
+    type: "expense", amount: 20000, description: "Жинақ: кітап" };
+  const attempt = (transaction) => applyFinanceAction(initial, { collection: "contributions", goal, transaction });
+  assert.equal(attempt({ ...transfer, accountId: "missing" }).error, "accountRequired");
+  assert.equal(attempt({ ...transfer, accountId: usd.id }).error, "goalTransferInvalid");
+  assert.equal(attempt({ ...transfer, accountId: small.id }).error, "goalAccountInsufficient");
+  assert.equal(attempt({ ...transfer, amount: 45000 }).error, "goalOverTarget");
+  assert.equal(attempt({ ...transfer, amount: 0 }).error, "formInvalid");
+  assert.equal(initial.transactions.length, 0);
+  assert.equal(initial.goals[0].savedAmount, 10000);
+});
+
+test("ескі ұзын мақсат ID-і сақталады, мақсат жойылса операция жоғалмайды", () => {
+  const longGoal = { ...goal, id: "long:" + "а".repeat(90) };
+  const initial = { ...fallback, accounts: [...fallback.accounts, checking], goals: [longGoal] };
+  const transfer = { ...salary, id: contributionTransactionId(longGoal.id, "unique"), categoryId: savingsCategoryId,
+    type: "expense", amount: 20000, description: "Жинақ" };
+  assert.equal(contributionGoalId(transfer), longGoal.id);
+  let data = ok(applyFinanceAction(initial, { collection: "contributions", goal: longGoal, transaction: transfer }));
+  const updatedGoal = data.goals[0];
+  data = ok(applyFinanceAction(data, { collection: "goals", previous: updatedGoal, next: null }));
+  assert.equal(data.transactions.length, 1);
+  assert.equal(applyFinanceAction(data, { collection: "goals", next: longGoal }).error, "recordChanged");
+  data = ok(applyFinanceAction(data, { collection: "transactions", previous: transfer, next: null }));
+  assert.equal(data.transactions.length, 0);
+});
+
+
+test("жаңа пайдаланушылардың бастапқы деректері бір-бірінен тәуелсіз", () => {
+  const first = newFinance(now), second = newFinance(now);
+  first.accounts[0].name = "Өзгертілген шот";
+  first.categories[0].name = "Өзгертілген санат";
+  first.transactions.push(salary);
+  first.goals.push(goal);
+  first.budget.income = "123";
+  assert.notEqual(second.accounts[0].name, first.accounts[0].name);
+  assert.notEqual(second.categories[0].name, first.categories[0].name);
+  assert.deepEqual(second.transactions, []);
+  assert.deepEqual(second.goals, []);
+  assert.equal(second.budget.income, "");
 });

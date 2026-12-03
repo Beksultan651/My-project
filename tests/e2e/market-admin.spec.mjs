@@ -31,6 +31,26 @@ test("administrator manages a scenario and resets a consented virtual portfolio"
     expect((await learnerContext.post("/api/market", {
       headers, data: { id: randomUUID(), symbol: "ARQA", isBuy: true, quantity: 1 },
     })).status()).toBe(201);
+    const savedMarket = await (await learnerContext.get("/api/market", { headers })).json();
+    expect(savedMarket.positions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ symbol: "ARQA", quantity: 1 }),
+    ]));
+    expect(savedMarket.orders).toEqual(expect.arrayContaining([
+      expect.objectContaining({ symbol: "ARQA", isBuy: true, quantity: 1 }),
+    ]));
+    const learnerBrowser = await page.context().browser().newContext({
+      baseURL: origin, storageState: await learnerContext.storageState(),
+    });
+    try {
+      const marketPage = await learnerBrowser.newPage();
+      await marketPage.goto("/market");
+      await expect(marketPage.getByRole("img", { name: /Портфель құрамы.*ARQA/ })).toHaveCount(1);
+      await marketPage.reload();
+      await expect(marketPage.getByRole("img", { name: /Портфель құрамы.*ARQA/ })).toBeVisible();
+      await expect(marketPage.getByRole("link", { name: "KASE: акциялар тізімі" })).toHaveAttribute("href", "https://kase.kz/kz/investors/instruments/shares");
+    } finally {
+      await learnerBrowser.close();
+    }
 
     await page.goto("/admin/market");
     await expect(page.getByRole("heading", { name: "Оқу нарығын басқару" })).toBeVisible();

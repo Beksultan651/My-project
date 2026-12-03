@@ -10,6 +10,7 @@ import { FinanceAccountDb } from "../lib/finance-account-db.ts";
 import { FinancePostgres } from "../lib/finance-postgres.ts";
 import { createPrisma } from "../lib/prisma.ts";
 import { newFinance } from "../lib/finance-storage.ts";
+import { applyFinanceAction, contributionGoalId, contributionTransactionId, savingsCategoryId } from "../lib/finance-records.ts";
 
 test("real PostgreSQL: account isolation, exact amounts, sessions, concurrent writes", async () => {
   const url = process.env.TEST_DATABASE_URL;
@@ -97,5 +98,46 @@ test("real PostgreSQL: migrates the old SQLite ledger and rejects a second impor
     await db.user.deleteMany({ where: { username } });
     await db.$disconnect();
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+
+test("real PostgreSQL: savings contribution and transaction edits persist atomically", async () => {
+  const url = new URL(process.env.TEST_DATABASE_URL);
+  assert.equal(url.hostname, "127.0.0.1");
+  assert.match(url.pathname, /(^|[_-])test($|[_-])/i);
+  const db = createPrisma(url.toString()), store = new FinancePostgres(db);
+  const username = "goal-" + randomUUID(), now = new Date().toISOString();
+  try {
+    const user = await store.register(username, "fixture-password-only");
+    assert.ok(user);
+    const data = newFinance(now);
+    data.accounts[0].initialBalance = 100000;
+    const goal = { id: randomUUID(), name: "Кітап", targetAmount: 50000, savedAmount: 1000, deadline: "", createdAt: now, updatedAt: now };
+    data.goals.push(goal);
+    assert.equal(await store.save(user.id, 0, data), true);
+    const tx = { id: contributionTransactionId(goal.id, randomUUID()), accountId: data.accounts[0].id, categoryId: savingsCategoryId,
+      type: "expense", amount: 20000, description: "Жинақ: Кітап", date: now.slice(0,10), createdAt: now, updatedAt: now };
+    const added = applyFinanceAction(data, { collection: "contributions", goal, transaction: tx });
+    assert.ok(added.data);
+    assert.equal(await store.save(user.id, 1, added.data), true);
+    let loaded = await store.read(user.id);
+    assert.equal(loaded.data.goals[0].savedAmount, 21000);
+    assert.equal(contributionGoalId(loaded.data.transactions[0]), goal.id);
+    const edited = { ...loaded.data.transactions[0], amount: 25000 };
+    const changed = applyFinanceAction(loaded.data, { collection: "transactions", previous: loaded.data.transactions[0], next: edited });
+    assert.ok(changed.data);
+    assert.equal(await store.save(user.id, loaded.version, changed.data), true);
+    loaded = await store.read(user.id);
+    assert.equal(loaded.data.goals[0].savedAmount, 26000);
+    const removed = applyFinanceAction(loaded.data, { collection: "transactions", previous: loaded.data.transactions[0], next: null });
+    assert.ok(removed.data);
+    assert.equal(await store.save(user.id, loaded.version, removed.data), true);
+    loaded = await store.read(user.id);
+    assert.equal(loaded.data.goals[0].savedAmount, 1000);
+    assert.equal(loaded.data.transactions.length, 0);
+  } finally {
+    await db.user.deleteMany({ where: { username } });
+    await db.$disconnect();
   }
 });

@@ -5,8 +5,9 @@ import { useI18n } from "./i18n-provider";
 import { Icon } from "./icons";
 import { isLocale, locales, localeNames, type MessageKey } from "@/lib/i18n";
 
-export function FinanceLogin({ onAuthenticate, loading, unavailable }: {
+export function FinanceLogin({ onAuthenticate, onRetry, loading, unavailable }: {
   onAuthenticate: (mode: "login" | "register", username: string, password: string) => Promise<MessageKey | null>;
+  onRetry: () => Promise<boolean>;
   loading: boolean;
   unavailable: boolean;
 }) {
@@ -14,6 +15,7 @@ export function FinanceLogin({ onAuthenticate, loading, unavailable }: {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [error, setError] = useState<MessageKey | null>(null);
   const [pending, setPending] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const registering = mode === "register";
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -28,6 +30,15 @@ export function FinanceLogin({ onAuthenticate, loading, unavailable }: {
     setPending(true);
     setError(await onAuthenticate(mode, username, password));
     setPending(false);
+  }
+
+  async function retry() {
+    setRetrying(true);
+    try {
+      setError(await onRetry() ? null : "serverUnavailable");
+    } finally {
+      setRetrying(false);
+    }
   }
 
   return (
@@ -60,11 +71,14 @@ export function FinanceLogin({ onAuthenticate, loading, unavailable }: {
               <input name="confirm" type="password" required minLength={12} maxLength={128} autoComplete="new-password"/>
             </label>}
             {(error || unavailable) && <p className="form-error" role="alert">{t(error || "serverUnavailable")}</p>}
-            <button className="button button-primary w-full" type="submit" disabled={loading || pending}>
+            {(unavailable || error === "authError" || error === "serverUnavailable") && <button className="button button-outline w-full" type="button" disabled={loading || pending || retrying} onClick={() => void retry()}>
+              {retrying ? t("loading") : t("retryPage")}
+            </button>}
+            <button className="button button-primary w-full" type="submit" disabled={loading || pending || retrying}>
               <Icon name="lock" size={17}/>{pending || loading ? t("loading") : t(registering ? "authRegister" : "authLogin")}
             </button>
           </form>
-          <button className="text-link mt-4" type="button" disabled={loading || pending} onClick={() => {
+          <button className="text-link mt-4" type="button" disabled={loading || pending || retrying} onClick={() => {
             setMode(registering ? "login" : "register");
             setError(null);
           }}>{t(registering ? "authLogin" : "authRegister")}</button>

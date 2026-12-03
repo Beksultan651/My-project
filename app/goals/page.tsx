@@ -1,16 +1,19 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { DeleteRecordDialog } from "@/components/delete-record-dialog";
 import { useFinance } from "@/components/finance-provider";
+import { useFinanceLabels } from "@/components/finance-labels";
 import { useI18n } from "@/components/i18n-provider";
 import { Icon } from "@/components/icons";
 import { EmptyState, Modal, PageHeading } from "@/components/ui";
-import { goalProgress, parseMoney, validDate } from "@/lib/finance";
+import { goalProgress, parseMoney, totals, validDate } from "@/lib/finance";
+import { contributionGoalId, contributionTransactionId, savingsCategoryId } from "@/lib/finance-records";
 import { createRecordId } from "@/lib/record-id";
 import { savingsPlan } from "@/lib/savings-plan";
 import type { MessageKey, MessageParams } from "@/lib/i18n";
-import type { SavingsGoal } from "@/types/finance";
+import type { SavingsGoal, Transaction } from "@/types/finance";
 
 function GoalForm({ goal, suggestion, onClose }: {
   goal: SavingsGoal | null; suggestion?: string; onClose: () => void;
@@ -64,6 +67,7 @@ function GoalForm({ goal, suggestion, onClose }: {
           <input inputMode="decimal" value={saved} placeholder="0" maxLength={15}
             onChange={(event) => setSaved(event.target.value)}/>
         </label>
+        {goal && data.transactions.some((entry) => contributionGoalId(entry) === goal.id) && <p className="contribution-note">{t("goalLinkedEditNotice")}</p>}
         <label>{t("goalDeadline")} <span className="optional">({t("optional")})</span>
           <input type="date" name="deadline" min={minDate} defaultValue={goal?.deadline ?? ""}/>
         </label>
@@ -80,26 +84,34 @@ function GoalForm({ goal, suggestion, onClose }: {
 }
 
 function ContributionForm({ goal, onClose }: { goal: SavingsGoal; onClose: () => void }) {
-  const { save, notify } = useFinance();
+  const { data, save, notify } = useFinance();
+  const { accountLabel } = useFinanceLabels();
   const { t, money } = useI18n();
+  const accounts = data.accounts.filter((account) => account.currency === "KZT");
+  const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
   const [value, setValue] = useState("");
   const [error, setError] = useState<{ key: MessageKey; params?: MessageParams } | null>(null);
   const [pending, setPending] = useState(false);
   const remaining = goal.targetAmount - goal.savedAmount;
+  const account = accounts.find((item) => item.id === accountId);
+  const balance = account ? totals(data.transactions.filter((item) => item.accountId === account.id), account.initialBalance).balance : 0;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const amount = parseMoney(value);
     if (amount === null || amount <= 0) return setError({ key: "contributionError" });
     if (amount > remaining) return setError({ key: "contributionLimit", params: { amount: money(remaining) } });
-
+    if (!account) return setError({ key: "accountRequired" });
+    if (amount > balance) return setError({ key: "goalAccountInsufficient" });
     const now = new Date().toISOString();
-    const next = {
-      ...goal, savedAmount: goal.savedAmount + amount,
-      updatedAt: goal.updatedAt > now ? goal.updatedAt : now,
+    const transaction: Transaction = {
+      id: contributionTransactionId(goal.id, createRecordId()), accountId: account.id,
+      categoryId: savingsCategoryId, type: "expense", amount,
+      description: t("goalTransferDescription", { name: goal.name }).slice(0, 80),
+      date: data.today, createdAt: now, updatedAt: now,
     };
     setPending(true);
-    const failure = await save({ collection: "goals", previous: goal, next });
+    const failure = await save({ collection: "contributions", goal, transaction });
     setPending(false);
     if (failure) return setError({ key: failure });
     onClose();
@@ -110,15 +122,24 @@ function ContributionForm({ goal, onClose }: { goal: SavingsGoal; onClose: () =>
     <Modal open onClose={onClose} title={t("goalAdd")} description={goal.name}>
       <form className="form-stack" onSubmit={submit}>
         <p className="contribution-note">{t("remaining", { amount: money(remaining) })}</p>
+        <label>{t("goalSourceAccount")}
+          <select required value={account?.id ?? ""} onChange={(event) => setAccountId(event.target.value)}>
+            <option value="" disabled>{t("accountRequired")}</option>
+            {accounts.map((item) => <option key={item.id} value={item.id}>{accountLabel(item)} · KZT</option>)}
+          </select>
+        </label>
+        {account ? <p className="text-muted text-sm">{t("goalSourceBalance", { amount: money(balance) })}</p> :
+          <p className="contribution-note">{t("goalNoKztAccount")} <Link href="/accounts" className="text-link" onClick={onClose}>{t("addAccount")}</Link></p>}
         <label>{t("contributionAmount")}
           <input required inputMode="decimal" value={value} placeholder={t("amountPlaceholder")} maxLength={15}
             onChange={(event) => setValue(event.target.value)}/>
         </label>
+        <p className="text-muted text-sm">{t("goalTransferInfo")}</p>
         {error && <p className="form-error" role="alert">{t(error.key, error.params)}</p>}
         <div className="modal-actions">
           <button type="button" className="button button-outline" onClick={onClose}>{t("cancel")}</button>
-          <button type="submit" disabled={pending} className="button button-primary">
-            <Icon name="plus" size={17}/>{t("contribute")}
+          <button type="submit" disabled={pending || !account} className="button button-primary">
+            <Icon name="check" size={17}/>{t("contribute")}
           </button>
         </div>
       </form>
@@ -241,6 +262,7 @@ export default function GoalsPage() {
       {deleting && <DeleteRecordDialog action={{ collection: "goals", previous: deleting, next: null }}
         title="deleteGoal" done="goalDeleted" onClose={() => setDeleting(null)}>
         {t("deleteGoalPrompt", { title: deleting.name })}
+        {data.transactions.some((entry) => contributionGoalId(entry) === deleting.id) && <span className="block mt-2">{t("goalDeleteContributionNotice")}</span>}
       </DeleteRecordDialog>}
     </div>
   );

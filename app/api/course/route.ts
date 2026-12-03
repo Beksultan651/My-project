@@ -7,7 +7,18 @@ async function handle(request: Request) {
   const viewer = await getFinanceAccountDb().session(getToken(request));
   if (!viewer) return json({}, 401);
   const db = getPrisma();
-  const visible = { published: true, module: { published:true, track: { published: true } } };
+  // Before the additive publication migration, all modules and quizzes were visible.
+  // Track and lesson publication checks remain mandatory in both schema versions.
+  const columns = await db.$queryRaw<{ table_name: string }[]>`
+    SELECT c.relname AS table_name FROM pg_catalog.pg_attribute a
+    JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
+    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = current_schema() AND a.attname = 'published'
+      AND a.attnum > 0 AND NOT a.attisdropped AND c.relname IN ('CourseModule', 'Quiz')
+  `;
+  const modulePublished = columns.some((column) => column.table_name === "CourseModule");
+  const quizPublished = columns.some((column) => column.table_name === "Quiz");
+  const visible = { published: true, module: { ...(modulePublished ? { published: true } : {}), track: { published: true } } };
   if (request.method === "GET") {
     const slug = new URL(request.url).searchParams.get("lesson");
     if (slug !== null) {
@@ -16,16 +27,17 @@ async function handle(request: Request) {
         where: { slug, ...visible },
         select: {
           slug: true, title: true, contentKk: true, contentRu: true, contentEn: true, sourceUrl: true, lastReviewed: true,
-          quiz: { select: { published:true, questions: { orderBy: [{ position: "asc" }, { id: "asc" }], take: 30,
+          quiz: { select: { ...(quizPublished ? { published: true } : {}), questions: { orderBy: [{ position: "asc" }, { id: "asc" }], take: 30,
             select: { id: true, prompt: true, choices: true } } } },
         },
       });
-      return lesson ? json({lesson:{...lesson,quiz:lesson.quiz?.published?{questions:lesson.quiz.questions}:null}}) : json({}, 404);
+      const quiz = lesson?.quiz as ({ published?: boolean; questions: unknown[] } | null | undefined);
+      return lesson ? json({ lesson: { ...lesson, quiz: quiz && (!quizPublished || quiz.published) ? { questions: quiz.questions } : null } }) : json({}, 404);
     }
     const [tracks, assignments] = await Promise.all([
       db.track.findMany({
         where: { published: true }, orderBy: [{ position: "asc" }, { slug: "asc" }], take: 30,
-        select: { slug: true, title: true, isBonus: true, modules: { where:{published:true},
+        select: { slug: true, title: true, isBonus: true, modules: { where: modulePublished ? { published: true } : {},
           orderBy: [{ position: "asc" }, { id: "asc" }], take: 40,
           select: { id: true, title: true, lessons: {
             where: { published: true }, orderBy: [{ position: "asc" }, { slug: "asc" }], take: 60,
@@ -44,7 +56,7 @@ async function handle(request: Request) {
       !body.answers.every(value => typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 7)) return json({}, 400);
   const answers = body.answers as number[];
   const lesson = await db.lesson.findFirst({
-    where: { slug: body.slug, ...visible, quiz:{published:true} },
+    where: { slug: body.slug, ...visible, quiz: quizPublished ? { published: true } : { isNot: null } },
     select: { id: true, quiz: { select: { questions: {
       orderBy: [{ position: "asc" }, { id: "asc" }], take: 30,
       select: { id: true, correct: true, explanation: true, choices: true },

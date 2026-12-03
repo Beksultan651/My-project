@@ -2,6 +2,7 @@
 
 import type { Account, Category } from "@/types/finance";
 import { defaultAccountId, defaultAccountName, defaultCategories } from "@/lib/finance-storage";
+import { savingsCategoryId, savingsCategoryName } from "@/lib/finance-records";
 import { useFinance } from "./finance-provider";
 import { useI18n } from "./i18n-provider";
 
@@ -18,6 +19,7 @@ export function useFinanceLabels() {
   }
 
   function categoryLabel(category: Category) {
+    if (category.id === savingsCategoryId && category.name === savingsCategoryName && category.type === "expense") return t("goalTransferCategory");
     return originalCategoryNames.get(category.id) === category.name ? translateCategory(category.name) : category.name;
   }
 

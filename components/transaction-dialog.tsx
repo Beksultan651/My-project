@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { parseMoney, validDate } from "@/lib/finance";
+import { contributionGoalId } from "@/lib/finance-records";
 import { createRecordId } from "@/lib/record-id";
 import type { MessageKey } from "@/lib/i18n";
 import type { Transaction, TransactionType } from "@/types/finance";
@@ -30,6 +31,8 @@ export function TransactionDialog({ transaction, initialAccountId, onClose }: Tr
   const [error, setError] = useState<MessageKey | null>(null);
   const [pending, setPending] = useState(false);
 
+  const linkedGoalId = transaction ? contributionGoalId(transaction) : null;
+  const linkedGoal = linkedGoalId ? data.goals.find((item) => item.id === linkedGoalId) : undefined;
   const account = data.accounts.find((item) => item.id === accountId);
   const categories = data.categories.filter((item) => item.type === type);
   const currentCategory = categories.find((item) => item.id === categoryId);
@@ -75,7 +78,7 @@ export function TransactionDialog({ transaction, initialAccountId, onClose }: Tr
       <form onSubmit={submit} className="form-stack">
         <div className="type-switch">
           {(["income", "expense"] as const).map((value) => (
-            <button type="button" key={value}
+            <button type="button" key={value} disabled={!!linkedGoal}
               className={type === value ? `selected ${value === "expense" ? "expense-selected" : ""}` : ""}
               aria-pressed={type === value} onClick={() => selectType(value)}>
               <Icon name={value === "income" ? "down" : "up"} size={17}/>{t(value)}
@@ -89,7 +92,7 @@ export function TransactionDialog({ transaction, initialAccountId, onClose }: Tr
         <label>{t("account")}
           <select required value={account ? accountId : ""} onChange={(event) => setAccountId(event.target.value)}>
             <option value="" disabled>{t("accountRequired")}</option>
-            {data.accounts.map((item) => (
+            {data.accounts.filter((item) => !linkedGoal || item.currency === "KZT").map((item) => (
               <option key={item.id} value={item.id}>{accountLabel(item)} · {item.currency}</option>
             ))}
           </select>
@@ -103,7 +106,7 @@ export function TransactionDialog({ transaction, initialAccountId, onClose }: Tr
         </label>
         <div className="form-grid">
           <label>{t("category")}
-            <select required value={currentCategory ? categoryId : ""} onChange={(event) => setCategoryId(event.target.value)}>
+            <select required disabled={!!linkedGoal} value={currentCategory ? categoryId : ""} onChange={(event) => setCategoryId(event.target.value)}>
               <option value="" disabled>{t("categoryRequired")}</option>
               {categories.map((item) => <option key={item.id} value={item.id}>{categoryLabel(item)}</option>)}
             </select>
@@ -113,6 +116,7 @@ export function TransactionDialog({ transaction, initialAccountId, onClose }: Tr
           </label>
         </div>
         {!categories.length && <Link className="text-link" href="/categories" onClick={onClose}>{t("addCategory")}</Link>}
+        {linkedGoal && <p className="contribution-note">{t("goalTransferEditHint")}</p>}
         {error && <p className="form-error" role="alert">{t(error)}</p>}
         <div className="modal-actions">
           <button type="button" className="button button-outline" onClick={onClose}>{t("cancel")}</button>

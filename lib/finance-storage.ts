@@ -29,12 +29,13 @@ const initialData: FinanceData = {
 };
 
 export function blankFinance(): FinanceData {
-  return initialData;
+  return { ...initialData, accounts: [], categories: defaultCategories.map((category) => ({ ...category })),
+    transactions: [], goals: [], completedLessons: [], budget: { ...emptyData.budget } };
 }
 
 export function newFinance(now: string, theme: FinanceData["theme"] = "light"): FinanceData {
   return {
-    ...initialData,
+    ...blankFinance(),
     theme,
     accounts: [{ id: defaultAccountId, name: defaultAccountName, type: "cash", currency: "KZT", initialBalance: 0, createdAt: now }],
   };
@@ -63,7 +64,7 @@ function validCategory(value: unknown): value is Category {
 }
 
 function validTransaction(value: unknown): value is Transaction {
-  return isRecord(value) && isId(value.id) && isId(value.accountId) && isId(value.categoryId) &&
+  return isRecord(value) && isName(value.id, 256) && isId(value.accountId) && isId(value.categoryId) &&
     isKind(value.type) && isMoney(value.amount) && value.amount > 0 && isName(value.description) &&
     validDate(value.date) && isTimestamp(value.createdAt) && isTimestamp(value.updatedAt) &&
     value.updatedAt >= value.createdAt;

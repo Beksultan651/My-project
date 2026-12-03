@@ -42,7 +42,12 @@ function enqueue<T>(action: () => Promise<T>): Promise<T> {
 
 async function refresh() {
   try {
-    const response = await fetch("/api/finance", { cache: "no-store" });
+    let response = await fetch("/api/finance", { cache: "no-store" });
+    // Retry only a read; writes and authentication are never repeated automatically.
+    if (response.status >= 500) {
+      await new Promise(resolve => setTimeout(resolve, 400));
+      response = await fetch("/api/finance", { cache: "no-store" });
+    }
     if (response.status === 401) {
       publish({ ...initial, initialized: true });
       return false;
@@ -61,6 +66,20 @@ async function refresh() {
     publish({ ...snapshot, initialized: true, storageError: "serverUnavailable" });
     return false;
   }
+}
+
+function retryConnection() {
+  return enqueue(async () => {
+    try {
+      const response = await fetch("/api/health", { cache: "no-store" });
+      if (!response.ok) throw new Error();
+      await refresh();
+      return snapshot.storageError === "";
+    } catch {
+      publish({ ...snapshot, initialized: true, storageError: "serverUnavailable" });
+      return false;
+    }
+  });
 }
 
 function financeOnly(data: FinanceData): FinanceData {
@@ -212,7 +231,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   return (
     <FinanceContext.Provider value={{ data, update, save, logout, importLocal, notify }}>
       {data.user ? <div key={data.user.id}>{children}</div> :
-        <FinanceLogin onAuthenticate={authenticate} loading={!data.initialized} unavailable={!!data.storageError} />}
+        <FinanceLogin onAuthenticate={authenticate} onRetry={retryConnection} loading={!data.initialized} unavailable={!!data.storageError} />}
       {data.user && toast && <div role="status" className="toast"><Icon name="check" size={18}/>{toast}</div>}
     </FinanceContext.Provider>
   );

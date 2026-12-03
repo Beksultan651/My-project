@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useI18n } from "@/components/i18n-provider";
 import { Modal, PageHeading } from "@/components/ui";
+import { BuiltinLessons } from "@/components/builtin-lessons";
+import { lessons as builtinLessons } from "@/lib/finance";
 
 type Text = Record<"kk" | "ru" | "en", string>;
 type Lesson = { slug: string; title: Text; progress: { score: number }[] };
@@ -58,7 +60,7 @@ export default function LearnPage() {
   }, [request]);
   useEffect(() => {
     const key = window.location.hash.slice(1);
-    if (/^[a-z0-9-]{1,80}$/.test(key)) setTimeout(() => setSlug(key), 0);
+    if (/^[a-z0-9-]{1,80}$/.test(key) && !builtinLessons.some((lesson) => lesson.id === key)) setTimeout(() => setSlug(key), 0);
   }, []);
   useEffect(() => {
     if (!slug) return;
@@ -100,7 +102,7 @@ export default function LearnPage() {
   }
   const source = safeSource(detail?.sourceUrl ?? null);
   const body = detail ? ({ kk: detail.contentKk, ru: detail.contentRu, en: detail.contentEn })[locale] : "";
-  const errors = failed && <p role="alert" className="form-error">{t("serverUnavailable")}{" "}
+  const errors = failed && <p role="alert" className="form-error">{t(slug ? "serverUnavailable" : "courseCatalogUnavailable")}{" "}
     <button type="button" className="text-link" onClick={() => { setFailed(false); refresh(); }}>{t("retryPage")}</button>
   </p>;
   return <div className="space-y-6">
@@ -109,6 +111,7 @@ export default function LearnPage() {
       {next && <button type="button" className="button button-primary" onClick={() => open(next)}>{labels.continue[locale]}</button>}
     </PageHeading>
     <p className="text-muted">{t("lessonEducationNote")}</p>
+    <BuiltinLessons/>
     {!slug && errors}
     {!catalog && !failed && <p role="status">{t("loading")}</p>}
     {catalog && <section className="panel space-y-3">
