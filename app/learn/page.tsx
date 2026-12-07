@@ -10,7 +10,7 @@ import { lessons as builtinLessons } from "@/lib/finance";
 type Text = Record<"kk" | "ru" | "en", string>;
 type Lesson = { slug: string; title: Text; progress: { score: number }[] };
 type Track = { slug: string; title: Text; isBonus: boolean; modules: { id: string; title: Text; lessons: Lesson[] }[] };
-type Catalog = { tracks: Track[]; assignments: { id: string; body: string; dueAt: string | null }[] };
+type Catalog = { tracks: Track[]; assignments: { id: string; body: string; dueAt: string | null }[]; canManage: boolean };
 type Detail = {
   slug: string; title: Text; contentKk: string; contentRu: string; contentEn: string;
   sourceUrl: string | null; lastReviewed: string | null;
@@ -107,6 +107,10 @@ export default function LearnPage() {
   </p>;
   return <div className="space-y-6">
     <PageHeading title={t("learn")} description={t("learnSubtitle")}>
+      {catalog?.canManage && <>
+        <Link href="/admin/academy" className="button button-primary">{t("academyAdmin")}</Link>
+        <Link href="/admin/accounts?view=users" className="button button-outline">{t("academyResults")}</Link>
+      </>}
       <Link href="/dashboard" className="button button-outline">{t("dashboard")}</Link>
       {next && <button type="button" className="button button-primary" onClick={() => open(next)}>{labels.continue[locale]}</button>}
     </PageHeading>

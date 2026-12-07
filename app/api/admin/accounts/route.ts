@@ -57,8 +57,9 @@ async function handle(request: Request) {
       if (!item) return json({},404);
       const supervised = item.isDemo || !!await db().supervision.count({ where: { adminId: actor, studentId: id, active: true } });
       const progress = supervised ? await db().lessonProgress.findMany({
-        where: { userId: id }, take: 1000, orderBy: { completedAt: "desc" },
-        select: { score: true, completedAt: true, lesson: { select: { title: true, module: { select: { track: { select: { title: true } } } } } } },
+        where: { userId: id, learner: { OR: [{ isDemo: true }, { studentLinks: { some: { adminId: actor, active: true } } }] } },
+        take: 1000, orderBy: [{ completedAt: "desc" }, { lessonId: "asc" }],
+        select: { lessonId: true, score: true, completedAt: true, lesson: { select: { title: true, module: { select: { track: { select: { title: true } } } } } } },
       }) : [];
       const assignments = supervised ? await db().learningTask.findMany({
         where: { assigneeId: id, adminId: actor }, take: 100, orderBy: { createdAt: "desc" },

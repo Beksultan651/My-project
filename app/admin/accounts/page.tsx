@@ -10,7 +10,7 @@ const statuses = {ACTIVE:"adminStatusActive",PENDING:"adminStatusPending",REJECT
 type Status = keyof typeof statuses;
 type Assignment = { id:string; body:string; completed:boolean; dueAt:string|null; admin:{username:string} };
 type Account = { id:string; username:string; fullName:string|null; email:string|null; status:Status; isAdmin:boolean; isDemo:boolean; lastSeenAt:string|null; createdAt:string|null; _count?:{sessions:number}; supervised?:boolean;
-  author?:string; progress?: { score:number; completedAt:string; lesson:{title:Record<"kk"|"ru"|"en",string>; module:{track:{title:Record<"kk"|"ru"|"en",string>}}} }[]; assignments?:Assignment[] };
+  author?:string; progress?: { lessonId:string; score:number; completedAt:string; lesson:{title:Record<"kk"|"ru"|"en",string>; module:{track:{title:Record<"kk"|"ru"|"en",string>}}} }[]; assignments?:Assignment[] };
 type Overview = {students:number; weekly:number; openAssignments:number; completionAvg:number; counts:{status:Status;_count:number}[]; sessions:number; complaints:number; lessons:number; grants:number; unread:number; registrations:{month:string;count:number}[]; activities:{id:string;action:string;createdAt:string}[]};
 const actions: Record<Status, Status[]> = {ACTIVE:["BLOCKED","ARCHIVED"],PENDING:["ACTIVE","REJECTED","ARCHIVED"],REJECTED:["PENDING","ARCHIVED"],BLOCKED:["ACTIVE","ARCHIVED"],ARCHIVED:["BLOCKED"]};
 const actionLabels = {ACTIVE:"adminActivateAction",PENDING:"adminReconsiderAction",REJECTED:"adminRejectAction",BLOCKED:"adminBlockAction",ARCHIVED:"adminArchiveAction"} as const;
@@ -19,18 +19,24 @@ type Section = typeof sections[number];
 const sectionNames: Record<Section, MessageKey> = {"Шолу":"adminOverviewTab","Пайдаланушылар":"adminUsersTab","Тіркелу өтінімдері":"adminRequestsTab","Аудит":"adminAuditTab"};
 
 export default function AdminAccounts() {
-  const { t, locale } = useI18n();
+  const { t, locale, date } = useI18n();
   const [task,setTask]=useState<{id?:string;body:string;completed:boolean}|null>(null);
   const [taskFilter,setTaskFilter]=useState("all");
   const [section,setSection]=useState<Section>("Шолу");
   const [accounts,setAccounts]=useState<Account[]>([]);
   const [overview,setOverview]=useState<Overview|null>(null);
   const [detail,setDetail]=useState<Account|null>(null);
+  const [resultLimit,setResultLimit]=useState(10);
   const [name,setName]=useState("");
   const [filters,setFilters]=useState({q:"",status:"",role:"",from:"",to:"",sort:"",demo:"",letter:""});
   const [page,setPage]=useState(1), [total,setTotal]=useState(0);
   const [loading,setLoading]=useState(true), [busy,setBusy]=useState(false);
   const [error,setError]=useState(""), [notice,setNotice]=useState("");
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("view") !== "users") return;
+    const timer = window.setTimeout(() => setSection("Пайдаланушылар"), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
   const refresh=useCallback(async(signal?:AbortSignal)=>{
     const params=new URLSearchParams({...filters,page:String(page)});
     if(section==="Шолу"||section==="Аудит")params.set("view","overview");
@@ -58,7 +64,7 @@ export default function AdminAccounts() {
     try{
       const response=await fetch("/api/admin/accounts?id="+encodeURIComponent(id),{cache:"no-store"});
       if(!response.ok)throw Error();
-      const {item}=await response.json();setDetail(item);setName(item.fullName??"");
+      const {item}=await response.json();setDetail(item);setName(item.fullName??"");setResultLimit(10);
     }catch{setError(t("adminDetailError"));}
   }
   async function saveTask(action:"save"|"delete", value: {id?:string;body:string;completed:boolean}) {
@@ -156,7 +162,20 @@ export default function AdminAccounts() {
             <h3>{t("adminProgress")}</h3>
             {!detail.supervised ? <p>{t("adminConsentRequired")}</p> : <>
               {!detail.progress?.length && <p>{t("adminNoProgress")}</p>}
-              {detail.progress?.slice(0,10).map((item,index)=><p key={index}>{item.lesson.module.track.title[locale]} · {item.lesson.title[locale]} · {item.score}%</p>)}
+              {detail.progress && detail.progress.length > 0 && <>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left">
+                    <caption className="sr-only">{t("academyResults")}</caption>
+                    <thead><tr><th scope="col">{t("learn")}</th><th scope="col">{t("academyResultScore")}</th><th scope="col">{t("academyCompletedAt")}</th></tr></thead>
+                    <tbody>{detail.progress.slice(0,resultLimit).map(item=><tr key={item.lessonId} className="border-t">
+                      <td className="py-2 pr-3"><strong>{item.lesson.title[locale]}</strong><br/><small>{item.lesson.module.track.title[locale]}</small></td>
+                      <td className="pr-3">{item.score}%</td>
+                      <td><time dateTime={item.completedAt}>{date(item.completedAt.slice(0,10))}</time></td>
+                    </tr>)}</tbody>
+                  </table>
+                </div>
+                {detail.progress.length>resultLimit&&<button type="button" className="button button-outline" onClick={()=>setResultLimit(limit=>limit+10)}>{t("academyShowMore")}</button>}
+              </>}
               <div className="flex flex-wrap justify-between gap-2">
                 <h3>{t("adminAssignments")}</h3>
                 <button type="button" className="button button-primary" onClick={()=>{setError("");setTask({body:"",completed:false});}}>{t("adminAddTask")}</button>

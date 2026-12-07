@@ -34,7 +34,7 @@ async function handle(request: Request) {
       const quiz = lesson?.quiz as ({ published?: boolean; questions: unknown[] } | null | undefined);
       return lesson ? json({ lesson: { ...lesson, quiz: quiz && (!quizPublished || quiz.published) ? { questions: quiz.questions } : null } }) : json({}, 404);
     }
-    const [tracks, assignments] = await Promise.all([
+    const [tracks, assignments, admin] = await Promise.all([
       db.track.findMany({
         where: { published: true }, orderBy: [{ position: "asc" }, { slug: "asc" }], take: 30,
         select: { slug: true, title: true, isBonus: true, modules: { where: modulePublished ? { published: true } : {},
@@ -47,8 +47,9 @@ async function handle(request: Request) {
       }),
       db.learningTask.findMany({ where: { assigneeId: viewer.id, completed: false },
         orderBy: [{ createdAt: "desc" }, { id: "asc" }], take: 10, select: { id: true, body: true, dueAt: true } }),
+      db.user.findFirst({ where: { id: viewer.id, role: "ADMIN", status: "ACTIVE" }, select: { id: true } }),
     ]);
-    return json({ tracks, assignments });
+    return json({ tracks, assignments, canManage: Boolean(admin) });
   }
   const body = await readJson(request, 4096);
   if (!body || Object.keys(body).length !== 2 || typeof body.slug !== "string" || !/^[a-z0-9-]{1,80}$/.test(body.slug) ||
