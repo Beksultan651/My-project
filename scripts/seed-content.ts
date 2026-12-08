@@ -31,7 +31,10 @@ try {
     INSERT INTO "LessonProgress" ("userId", "lessonId", "score")
     SELECT ledger."userId", lesson.id, 100 FROM ledgers ledger
       CROSS JOIN LATERAL unnest(ledger."completedLessons") AS completion(slug)
-      JOIN "Lesson" lesson ON lesson.slug = completion.slug
+      JOIN LATERAL (
+        SELECT id FROM "Lesson" WHERE id = completion.slug OR slug = completion.slug
+        ORDER BY (id = completion.slug) DESC LIMIT 1
+      ) lesson ON true
     ON CONFLICT ("userId", "lessonId") DO NOTHING
   `;
   console.log(`Seeded ${catalog.length} tracks and ${catalog.reduce((sum, track) => sum + track.lessons.length, 0)} lessons`);

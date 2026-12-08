@@ -84,12 +84,53 @@ function AccountForm({ account, onClose }: { account: Account | null; onClose: (
   );
 }
 
+function TransferForm({ onClose }: { onClose: () => void }) {
+  const { data, save, notify } = useFinance();
+  const { t } = useI18n();
+  const { accountLabel } = useFinanceLabels();
+  const [id] = useState(createRecordId);
+  const [from, setFrom] = useState(data.accounts[0]?.id ?? "");
+  const [to, setTo] = useState("");
+  const [error, setError] = useState<MessageKey | null>(null);
+  const [busy, setBusy] = useState(false);
+  const source = data.accounts.find(account => account.id === from);
+  const recipients = data.accounts.filter(account => account.id !== from && account.currency === source?.currency);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const amount = parseMoney(String(new FormData(event.currentTarget).get("amount") ?? ""));
+    if (!amount) return setError("formInvalid");
+    setBusy(true);
+    const failure = await save({ collection: "transfers", id, from, to, amount, label: t("transferTitle"),
+      date: data.today, time: new Date().toISOString() });
+    setBusy(false);
+    if (failure) return setError(failure);
+    notify(t("transferTitle"));
+    onClose();
+  }
+  return <Modal open title={t("transferTitle")} onClose={() => { if (!busy) onClose(); }}>
+    <form className="form-stack" onSubmit={submit}>
+      <label>{t("transferFrom")}<select value={from} onChange={event => { setFrom(event.target.value); setTo(""); }}>
+        {data.accounts.map(account => <option key={account.id} value={account.id}>{accountLabel(account)} · {account.currency}</option>)}
+      </select></label>
+      <label>{t("transferTo")}<select required value={to} onChange={event => setTo(event.target.value)}>
+        <option value="" disabled>{t("accountRequired")}</option>
+        {recipients.map(account => <option key={account.id} value={account.id}>{accountLabel(account)} · {account.currency}</option>)}
+      </select></label>
+      <label>{t("contributionAmount")}<input name="amount" required inputMode="decimal" maxLength={15} /></label>
+      {error && <p role="alert" className="form-error">{t(error)}</p>}
+      <button type="submit" className="button button-primary" disabled={busy || !to}>{t("save")}</button>
+    </form>
+  </Modal>;
+}
+
 export default function AccountsPage() {
   const { data } = useFinance();
   const { t, money } = useI18n();
   const { accountLabel } = useFinanceLabels();
   const [editor, setEditor] = useState<{ account: Account | null } | null>(null);
   const [deleting, setDeleting] = useState<Account | null>(null);
+  const [transferring, setTransferring] = useState(false);
 
   const byAccount = new Map<string, Transaction[]>();
   for (const transaction of data.transactions) {
@@ -101,10 +142,12 @@ export default function AccountsPage() {
   return (
     <div className="space-y-7">
       <PageHeading title={t("accounts")} description={t("accountsSubtitle")}>
+        <button className="button button-outline" disabled={data.accounts.length < 2} onClick={() => setTransferring(true)}>{t("transferTitle")}</button>
         <button className="button button-primary" disabled={!data.initialized} onClick={() => setEditor({ account: null })}>
           <Icon name="plus" size={18}/>{t("addAccount")}
         </button>
       </PageHeading>
+      {transferring && <TransferForm onClose={() => setTransferring(false)} />}
       {!data.initialized ? <p className="panel loading-panel" role="status">{t("loading")}</p> : (
         data.accounts.length ? (
           <div className="goals-grid">

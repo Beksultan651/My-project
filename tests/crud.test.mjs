@@ -1,13 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { emptyData, goalProgress, STORAGE_KEY, totals } from "../lib/finance.ts";
-import { applyFinanceAction, contributionGoalId, contributionTransactionId, currencyLedger, savingsCategoryId } from "../lib/finance-records.ts";
+import { applyFinanceAction, contributionGoalId, contributionTransactionId, currencyLedger, savingsCategoryId, withdrawalCategoryId } from "../lib/finance-records.ts";
 import { commitFinance, decodeFinance, defaultAccountId, isFinanceData, newFinance } from "../lib/finance-storage.ts";
-import { readServerFinance } from "../lib/server-finance.ts";
 import { allowAttempt, sameOrigin, sessionCookie } from "../lib/finance-http.ts";
-import { mkdtemp, rmdir, unlink, writeFile } from "node:fs/promises";
-import path from "node:path";
-import { tmpdir } from "node:os";
 
 const now = "2026-11-16T12:00:00.000Z";
 const fallback = newFinance(now);
@@ -142,19 +138,23 @@ test("жарамсыз, кейінгі нұсқалы немесе сақтау�
   assert.equal(storage.getItem(STORAGE_KEY), null);
 });
 
-test("бұрынғы сервер JSON дерегі оқылады", async () => {
-  const directory = await mkdtemp(path.join(tmpdir(), "qarjy-"));
-  const file = path.join(directory, "finance.json");
-  try {
-    assert.equal(await readServerFinance(file), null);
-    await writeFile(file, JSON.stringify(fallback));
-    assert.deepEqual(await readServerFinance(file), fallback);
-    await writeFile(file, "{broken");
-    assert.equal(await readServerFinance(file), null);
-  } finally {
-    await unlink(file).catch(() => {});
-    await rmdir(directory);
-  }
+test("ішкі аударымдар және жинақтан алынған сома айлық кіріс пен шығысқа қосылмайды", () => {
+  const recipient = { ...checking, id: "receiving", initialBalance: 0 };
+  const goal = { id: "qa-goal", name: "Goal", deadline: "", targetAmount: 20000, savedAmount: 10000, createdAt: now, updatedAt: now };
+  const start = { ...fallback, accounts: [checking, recipient], goals: [goal] };
+  const date = now.slice(0, 10);
+  const transfer = { collection: "transfers", id: "00112233-4455-6677-8899-aabbccddeeff", from: checking.id, to: recipient.id, amount: 10000, date, time: now, label: "Transfer" };
+  const moved = ok(applyFinanceAction(start, transfer));
+  assert.deepEqual(totals(moved.transactions, checking.initialBalance), { income: 0, expense: 0, balance: checking.initialBalance });
+  assert.equal(applyFinanceAction(moved, transfer).error, "recordChanged");
+  const withdrawal = { id: contributionTransactionId(goal.id, "qa"), accountId: recipient.id, categoryId: withdrawalCategoryId,
+    amount: 5000, type: "income", description: "Withdrawal", date, createdAt: now, updatedAt: now };
+  const after = ok(applyFinanceAction(moved, { collection: "contributions", goal, transaction: withdrawal }));
+  assert.equal(after.goals[0].savedAmount, 5000);
+  assert.deepEqual(totals(after.transactions.filter(row => row.accountId === recipient.id)), { income: 0, expense: 0, balance: 15000 });
+  const restored = ok(applyFinanceAction(after, { collection: "transactions", previous: withdrawal, next: null }));
+  assert.equal(restored.goals[0].savedAmount, 10000);
+  assert.equal(ok(applyFinanceAction(restored, { collection: "transactions", previous: restored.transactions[0], next: null })).transactions.length, 0);
 });
 
 test("сұраулар тек өз мекенжайынан қабылданады және HTTPS cookie қорғалады", t => {

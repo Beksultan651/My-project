@@ -11,7 +11,9 @@ type Status = keyof typeof statuses;
 type Assignment = { id:string; body:string; completed:boolean; dueAt:string|null; admin:{username:string} };
 type Account = { id:string; username:string; fullName:string|null; email:string|null; status:Status; isAdmin:boolean; isDemo:boolean; lastSeenAt:string|null; createdAt:string|null; _count?:{sessions:number}; supervised?:boolean;
   author?:string; progress?: { lessonId:string; score:number; completedAt:string; lesson:{title:Record<"kk"|"ru"|"en",string>; module:{track:{title:Record<"kk"|"ru"|"en",string>}}} }[]; assignments?:Assignment[] };
-type Overview = {students:number; weekly:number; openAssignments:number; completionAvg:number; counts:{status:Status;_count:number}[]; sessions:number; complaints:number; lessons:number; grants:number; unread:number; registrations:{month:string;count:number}[]; activities:{id:string;action:string;createdAt:string}[]};
+type Activity = { id:string; action:string; createdAt:string };
+type Overview = {students:number; weekly:number; openAssignments:number; completionAvg:number; counts:{status:Status;_count:number}[]; sessions:number; complaints:number; lessons:number; grants:number; unread:number; registrations:{month:string;count:number}[]; activities:Activity[]; sampleActivities:Activity[];
+  leaderboard:{id:string;fullName:string|null;username:string;_count:{progress:number}}[]};
 const actions: Record<Status, Status[]> = {ACTIVE:["BLOCKED","ARCHIVED"],PENDING:["ACTIVE","REJECTED","ARCHIVED"],REJECTED:["PENDING","ARCHIVED"],BLOCKED:["ACTIVE","ARCHIVED"],ARCHIVED:["BLOCKED"]};
 const actionLabels = {ACTIVE:"adminActivateAction",PENDING:"adminReconsiderAction",REJECTED:"adminRejectAction",BLOCKED:"adminBlockAction",ARCHIVED:"adminArchiveAction"} as const;
 const sections = ["Шолу","Пайдаланушылар","Тіркелу өтінімдері","Аудит"] as const;
@@ -121,10 +123,18 @@ export default function AdminAccounts() {
         <p>{t("adminCompletedLessons")} · {overview.lessons}</p><p>{t("adminUnread")} · {overview.unread}</p><p>{t("adminGrants")} · {overview.grants}</p>
         <div><h2>{t("adminRegistrationTrend")}</h2>{overview.registrations.length ?
           overview.registrations.map(item=><p key={item.month}>{item.month} · {item.count}</p>) : <p>{t("adminNoRegistrationDates")}</p>}</div>
-      </section></>}
+      </section>
+      {!!overview.leaderboard?.length && <section className="panel space-y-2" aria-label={t("sampleLeaderboard")}>
+        <h2>{t("sampleLeaderboard")} <small>· {t("sampleData")}</small></h2>
+        <ol className="list-decimal pl-5">{overview.leaderboard.map(person=><li key={person.id}>{person.fullName??person.username} · {person._count.progress}</li>)}</ol>
+      </section>}</>}
       {section==="Аудит"&&overview&&<section className="panel space-y-2">
         <h2>{t("adminMyActivity")}</h2>{!overview.activities.length&&<p>{t("adminNoActivity")}</p>}
         {overview.activities.map(item=><p key={item.id}>{new Date(item.createdAt).toLocaleString(locale==="kk"?"kk-KZ":locale==="ru"?"ru-RU":"en-US")} · {item.action}</p>)}
+        {!!overview.sampleActivities?.length&&<section aria-label={t("sampleAudit")} className="space-y-2">
+          <h3>{t("sampleAudit")} <small>· {t("sampleData")}</small></h3>
+          <ul>{overview.sampleActivities.map(item=><li key={item.id}>{date(item.createdAt.slice(0,10))} · {item.action}</li>)}</ul>
+        </section>}
       </section>}
       {(section==="Пайдаланушылар"||section==="Тіркелу өтінімдері")&&<section className="panel space-y-4">
         <div className="form-stack grid gap-3 sm:grid-cols-2">

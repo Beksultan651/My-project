@@ -1,4 +1,5 @@
 import type { Budget, Transaction } from "../types/finance";
+import { isSavingsContribution, transferKey } from "./finance-records.ts";
 
 export const STORAGE_KEY = "qarjy.finance.v1";
 export const MAX_MONEY = 100_000_000_000;
@@ -69,14 +70,16 @@ export function displayDate(value: string, full = false) {
   return full ? `${day} ${MONTH_NAMES[month - 1]} ${year}` : `${day} ${MONTH_LABELS[month - 1].toLowerCase()}.`;
 }
 
-export function totals(transactions: readonly Pick<Transaction, "type" | "amount">[], initialBalance = 0) {
+export function totals(transactions: readonly (Pick<Transaction, "type" | "amount"> & Partial<Pick<Transaction, "id" | "categoryId">>)[], initialBalance = 0) {
   let income = 0;
   let expense = 0;
+  let savings = 0;
   for (const transaction of transactions) {
-    if (transaction.type === "income") income += transaction.amount;
+    if (isSavingsContribution(transaction) || transferKey(transaction)) savings += transaction.type === "income" ? -transaction.amount : transaction.amount;
+    else if (transaction.type === "income") income += transaction.amount;
     else expense += transaction.amount;
   }
-  return { income, expense, balance: initialBalance + income - expense };
+  return { income, expense, balance: initialBalance + income - expense - savings };
 }
 
 export function goalProgress(goal: { savedAmount: number; targetAmount: number }) {

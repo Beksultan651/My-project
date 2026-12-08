@@ -29,6 +29,16 @@ test("virtual orders are idempotent and serialized, and bond coupons settle once
     const before=(await db.simAccount.findUniqueOrThrow({where:{userId:user.id}})).cash;
     await assert.rejects(db.$transaction(tx=>syncMarket(tx,user.id,over)));
     assert.equal((await db.simAccount.findUniqueOrThrow({where:{userId:user.id}})).cash,before);
+    const sell = { id: randomUUID(), symbol, isBuy: false, quantity: 1 };
+    const competing = { ...sell, id: randomUUID() };
+    const outcomes = await Promise.allSettled([sell, competing].map(order => db.$transaction(tx => syncMarket(tx, user.id, order))));
+    assert.equal(outcomes.filter(item => item.status === "fulfilled").length, 1);
+    const sale = await db.simOrder.findFirstOrThrow({ where: { userId: user.id, symbol, isBuy: false } });
+    await db.$transaction(tx => syncMarket(tx, user.id, { ...sell, id: sale.id }));
+    assert.equal(await db.simOrder.count({ where: { userId: user.id, symbol, isBuy: false } }), 1);
+    assert.equal(await db.simPosition.count({ where: { userId: user.id, symbol } }), 0);
+    assert.equal(sale.realizedPnl, sale.price - sale.fee - position.cost);
+    assert.equal((await db.simAccount.findUniqueOrThrow({ where: { userId: user.id } })).cash, before + sale.price - sale.fee);
   } finally {
     await db.user.delete({where:{id:user.id}});
     await db.instrument.delete({where:{symbol}});

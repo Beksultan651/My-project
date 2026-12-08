@@ -12,7 +12,8 @@ async function handle(request: Request) {
   if (!viewer) return json({}, 401);
 
   const input = await readJson(request, 2048);
-  if (!input || Object.keys(input).length !== 1 || typeof input.password !== "string" ||
+  const remove = request.method === "DELETE";
+  if (!input || Object.keys(input).length !== (remove ? 2 : 1) || (remove && input.confirmUsername !== viewer.username) || typeof input.password !== "string" ||
       input.password.length < 12 || input.password.length > 128) return json({ error: "authFields" }, 400);
   if (!allowAttempt("self-archive:" + viewer.id, 5)) return json({ error: "authRate" }, 429);
 
@@ -40,6 +41,19 @@ async function handle(request: Request) {
       select: { tokenHash: true },
     });
     if (!session) return false;
+    if (remove) {
+      const current = await tx.user.findFirst({ where: { id: viewer.id, salt: account.salt, hash: account.hash }, select: { id: true } });
+      if (!current) return false;
+      const relationships = { OR: [{ studentId: viewer.id }, { adminId: viewer.id }] };
+      await tx.coachMessage.deleteMany({ where: relationships });
+      await tx.virtualGrant.deleteMany({ where: relationships });
+      await tx.supervision.deleteMany({ where: relationships });
+      await tx.invitation.deleteMany({ where: { creatorId: viewer.id } });
+      await tx.legacyClaim.deleteMany({ where: { userId: viewer.id } });
+      await tx.adminEvent.deleteMany({ where: { OR: [{ actor: viewer.id }, { student: viewer.id }] } });
+      await tx.user.delete({ where: { id: viewer.id } });
+      return true;
+    }
     const changed = await tx.user.updateMany({
       where: { id: viewer.id, role: "STUDENT", status: "ACTIVE", salt: account.salt, hash: account.hash },
       data: { status: "ARCHIVED" },
@@ -56,5 +70,9 @@ async function handle(request: Request) {
 }
 
 export async function POST(request: Request) {
+  try { return await handle(request); } catch { return json({ error: "serverUnavailable" }, 503); }
+}
+
+export async function DELETE(request: Request) {
   try { return await handle(request); } catch { return json({ error: "serverUnavailable" }, 503); }
 }

@@ -72,18 +72,9 @@ async function handle(request: Request) {
   const feedback = questions.map((question, index) => ({ id: question.id, correct: question.correct === answers[index], explanation: question.explanation }));
   const score = Math.floor(100 * feedback.filter(result => result.correct).length / questions.length);
   if (score === 100) {
-    await db.$transaction(async tx => {
-      await tx.lessonProgress.upsert({
-        where: { userId_lessonId: { userId: viewer.id, lessonId: lesson.id } },
-        create: { userId: viewer.id, lessonId: lesson.id, score }, update: { score },
-      });
-      // Preserve the existing dashboard's legacy progress counter.
-      if (/^lesson-(?:[1-9]|10)$/.test(body.slug as string)) {
-        await tx.ledger.updateMany({
-          where: { userId: viewer.id, NOT: { completedLessons: { has: body.slug as string } } },
-          data: { completedLessons: { push: body.slug as string }, revision: { increment: 1 } },
-        });
-      }
+    await db.lessonProgress.upsert({
+      where: { userId_lessonId: { userId: viewer.id, lessonId: lesson.id } },
+      create: { userId: viewer.id, lessonId: lesson.id, score }, update: { score },
     });
   }
   return json({ score, feedback });

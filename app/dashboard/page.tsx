@@ -10,7 +10,7 @@ import { Icon } from "@/components/icons";
 import { TransactionDialog, type TransactionEditor } from "@/components/transaction-dialog";
 import { EmptyState, PageHeading, SectionLink, StatCards, TransactionList } from "@/components/ui";
 import { goalProgress, totals } from "@/lib/finance";
-import { currencyLedger } from "@/lib/finance-records";
+import { currencyLedger, isSavingsContribution, transferKey } from "@/lib/finance-records";
 import { shortMonths } from "@/lib/i18n";
 
 export default function DashboardPage() {
@@ -34,7 +34,7 @@ export default function DashboardPage() {
   const max = Math.max(1, ...months.flatMap((item) => [item.income, item.expense]));
   const spendByCategory = new Map<string, number>();
   for (const item of ledger.transactions) {
-    if (item.type === "expense") {
+    if (item.type === "expense" && !isSavingsContribution(item) && !transferKey(item)) {
       spendByCategory.set(item.categoryId, (spendByCategory.get(item.categoryId) ?? 0) + item.amount);
     }
   }

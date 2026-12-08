@@ -31,7 +31,9 @@ test("administrator manages a scenario and resets a consented virtual portfolio"
     expect((await learnerContext.post("/api/market", {
       headers, data: { id: randomUUID(), symbol: "ARQA", isBuy: true, quantity: 1 },
     })).status()).toBe(201);
-    const savedMarket = await (await learnerContext.get("/api/market", { headers })).json();
+    const savedResponse = await learnerContext.get("/api/market", { headers });
+    expect(savedResponse.status()).toBe(200);
+    const savedMarket = await savedResponse.json();
     expect(savedMarket.positions).toEqual(expect.arrayContaining([
       expect.objectContaining({ symbol: "ARQA", quantity: 1 }),
     ]));

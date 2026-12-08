@@ -52,6 +52,7 @@ test("finance API keeps each resource private and rejects expired or logged-out 
     const owner = await request("/api/finance", b.token, "PUT", { userId: b.id, version: 0, data: ledger });
     assert.equal(owner.status, 200);
     assert.equal((await request("/api/finance", b.token, "PUT", { userId: b.id, version: 1, data: ledger, unexpected: true })).status, 400);
+    assert.equal((await request("/api/finance", b.token, "PUT", { userId: b.id, version: 1, source: "legacy" })).status, 400);
     const foreign = await request("/api/finance?userId=" + b.id, a.token);
     assert.equal(foreign.status, 200);
     assert.deepEqual((await foreign.json()).data, null);
@@ -119,6 +120,19 @@ test("finance API keeps each resource private and rejects expired or logged-out 
     assert.equal((await request("/api/auth/login", "", "POST", { username: b.username, password: passwordChange.newPassword })).status, 403);
     assert.deepEqual((await store.read(b.id)).data, ledger);
     assert.equal(await db.adminEvent.count({ where: { actor: b.id, action: "account.self_archive" } }), 1);
+
+    const deletion = await fixture();
+    assert.equal(await store.save(deletion.id, 0, ledger), true);
+    await db.supervision.create({ data: { studentId: deletion.id, adminId: admin.id } });
+    await db.coachMessage.create({ data: { studentId: deletion.id, adminId: admin.id, body: "Fixture", fromAdmin: true, advice: false } });
+    const confirmation = { confirmUsername: deletion.username, password: deletion.password };
+    assert.equal((await request("/api/profile/archive", deletion.token, "DELETE", { ...confirmation, confirmUsername: b.username })).status, 400);
+    assert.equal((await request("/api/profile/archive", deletion.token, "DELETE", confirmation, "https://cross-origin.example.test")).status, 403);
+    assert.equal((await request("/api/profile/archive", deletion.token, "DELETE", confirmation)).status, 200);
+    assert.equal(await db.user.count({ where: { id: deletion.id } }), 0);
+    assert.equal(await db.ledger.count({ where: { userId: deletion.id } }), 0);
+    assert.equal(await db.coachMessage.count({ where: { studentId: deletion.id } }), 0);
+    assert.equal((await request("/api/finance", deletion.token)).status, 401);
 
     const invalidLogin = { username: "qa-" + randomUUID(), password: randomUUID() };
     async function tryLogin() { return (await request("/api/auth/login", "", "POST", invalidLogin)).status; }

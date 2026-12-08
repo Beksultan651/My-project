@@ -1,224 +1,94 @@
-# Neon және деректерді тексеру нұсқаулығы
+# Neon және Qarjy дерекқоры
 
-**Қолданба деректері PostgreSQL-де сақталады.** `financial-literacy-audit` жобасының сервері Prisma арқылы Neon PostgreSQL-ге қосылады. SQLite көшірмесі бұл тексеру кезінде жойылды; негізгі PostgreSQL жобасы өзгерген жоқ.
+Neon бұлтта PostgreSQL ұсынады. **Project** бірнеше дерекқор тармағын біріктіреді. **Branch** бір күйден басталып, жеке қосылыммен жұмыс істейді. **Database** қолданба кестелерін сақтайды. **Schema** дерекқор ішіндегі атаулар кеңістігі. Qarjy әдетте `public` схемасын қолданады. [Neon тармақтары](https://neon.com/docs/introduction/branching)
 
-## Neon ұғымдары
+Console ішінде жоба → **Branches** → `defense` → **Connect** тармағын ашыңыз. Дұрыс database және role таңдалғанын тексеріңіз. `DATABASE_URL` үшін pooled, `DATABASE_URL_UNPOOLED` үшін direct қосылымын сақтаңыз. SQL Editor ашқанда жоғарғы жағында `defense` және тиісті database тұрғанын қайта тексеріңіз. [Қорғаныс нұсқаулығы](RUNBOOK-NEON-SEED.md)
 
-- **Neon** — PostgreSQL деректер базасын интернетте ұстайтын қызмет.
-- **Project** — бір қосымшаның деректер базалары мен баптаулары жиналған орын.
-- **Branch** — деректер базасының бөлек тармағы. Негізгі жұмыс тармағын және сынақ тармағын шатастырмаңыз.
-- **Schema** — бір деректер базасындағы кестелер кеңістігі. Қолданба әдетте `public` схемасын пайдаланады.
-- **Кесте** — пайдаланушы, шот немесе транзакция сияқты бір үлгідегі жазбалар тізімі.
-
-`.env.local` ішіндегі мекенжайлар құпия болып саналады. Оларды чатқа, скриншотқа немесе GitHub-қа салмаңыз. `.env.example` тек бос үлгі болуы керек.
-
-## Neon-ға қалай қосылады
-
-- `DATABASE_URL` — қолданбаның күнделікті сұрауларына арналған pooled қосылым.
-- `DIRECT_URL` — Prisma миграциялары сияқты әкімшілік операцияларға арналған тікелей қосылым. Қазір Prisma баптауы алдымен `DIRECT_URL`, содан соң `DATABASE_URL_UNPOOLED`, ақырында `DATABASE_URL` қолданады.
-- Ешбір мекенжай бұл құжатта жазылмайды. Нақты мәндерді тек жобаңыздың жергілікті `.env.local` файлынан басқарыңыз.
-
-## Миграциялар мен қазіргі база күйі
-
-Миграция файлдары `prisma/migrations/` ішінде ретімен сақталады. Тексеру кезінде жоба файлдарында 9 миграция болды:
-
-1. `20261125000100_initial_postgres`
-2. `20261126000100_complaints`
-3. `20261126000200_supervision`
-4. `20261127000100_account_admin`
-5. `20261127000200_admin_content`
-6. `20261127000300_learning_tasks`
-7. `20261128000100_defense_course`
-8. `20261128000200_virtual_market`
-9. `20261130000100_publication_flags`
-
-Neon-дағы `_prisma_migrations` кестесін **тек SELECT, READ ONLY транзакцияда** қарағанда алғашқы 8 миграция аяқталғаны тіркелді. `20261130000100_publication_flags` тіркелмеген. Ақырғы миграцияны Neon-ға бұл тапсырмада қолданған жоқпын. `Track.published` және `Lesson.published` бағандары бар, ал `CourseModule.published` және `Quiz.published` бағандары жоқ екені де SELECT арқылы көрінді. Сондықтан жариялау күйін пайдаланатын оқу контенті сұраулары негізгі базаға толық сәйкеспеуі мүмкін. Өндірістік миграцияны тек алдымен бөлек базаға тексеріп, бөлек келісілген жұмыста орындаңыз.
-
-Бұл жұмыс кезінде `prisma migrate status` тек оқшауланған сынақ PostgreSQL-ге орындалады. Neon-дағы күйді миграция кестесінен SELECT арқылы ғана қарадым.
-
-Neon SQL Editor-де миграция тарихын қауіпсіз көру үшін:
-
-```sql
-SELECT migration_name, finished_at
-FROM public."_prisma_migrations"
-WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
-ORDER BY migration_name;
-```
-
-## Бастапқы/демо деректердің қазіргі күйі
-
-2026-12-01 күні Neon-нан тек оқылған нақты сандар:
-
-- Пайдаланушылар: **15**, оның ішінде `isDemo=true` демо пайдаланушысы: **0**.
-- Шоттар: **29**, транзакциялар: **433**, жинақ мақсаттары: **20**.
-- Бағыттар, модульдер, сабақтар, тесттер мен сұрақтар: **0**.
-- Нарық құралдары: **4**. Бұл виртуалды оқу деректері, банк немесе брокер жазбалары емес.
-
-`seed:content`, `seed:market`, `seed:demo` скрипттері бар, бірақ негізгі Neon базасына оларды іске қосқан жоқпын: осы тапсырманың шарты бойынша Neon-ға жазуға және миграция жасауға болмайды. Демек оқу сабақтары мен демо пайдаланушылар қазір Neon-да толтырылмаған.
-
-## Кестелер және байланыстар
-
-| Кесте | Не сақталады |
-| --- | --- |
-| `AdminContent` | Әкімші басқаратын иерархиялық мәтін/материалдар, мұрағат белгісі. |
-| `Invitation` | Тіркеу шақыруының хэші, жасаушысы, мерзімі және жойылған/қолданылған күйі. |
-| `users` | Пайдаланушы аты, рөл, күй, профиль және құпиясөздің тұздалған хэші. |
-| `sessions` | Сессия токенінің хэші, пайдаланушысы және аяқталу уақыты; ашық токен сақталмайды. |
-| `ledgers` | Пайдаланушының қаржы жазбаларына ортақ нұсқа нөмірі, тақырып және сабақ прогресінің қысқаша дерегі. |
-| `accounts` | Пайдаланушының жеке шоттары және бастапқы қалдығы. |
-| `categories` | Пайдаланушының кіріс және шығыс санаттары. |
-| `transactions` | Шотқа байланысқан кіріс/шығыс операциялары, санаты, сипаттамасы және күні. |
-| `goals` | Жинақ мақсаты, нысана сома, жиналған сома және мерзім. |
-| `budgets` | Бюджет кірістері мен шығын жоспарлары. |
-| `legacy_claim` | Бұрынғы ортақ JSON дерегін бір рет көшіру белгісі. |
-| `complaints` | Пайдаланушының шағымы және қаралған күйі. |
-| `Supervision` | Пайдаланушы мен әкімші арасындағы рұқсат/бақылау байланысы. |
-| `VirtualGrant` | Әкімші берген виртуалды оқу қаражатының тарихы. |
-| `CoachMessage` | Әкімші мен пайдаланушы хабарламалары, оқу белгісі және кеңес түрі. |
-| `AdminEvent` | Әкімшінің маңызды әрекеттерінің аудит жазбалары. |
-| `LearningDemoProfile` | Әкімшінің тапсырма көрсететін оқу профилі. |
-| `LearningTask` | Автор, тағайындалған пайдаланушы, мәтін, күй және мерзімі бар оқу тапсырмасы. |
-| `Track` | Оқу бағыты және жарияланған күйі. |
-| `CourseModule` | Бағыт ішіндегі модульдер мен реті. |
-| `Lesson` | Үш тілдегі сабақ мәтіні, дереккөз, қаралған күн және жариялануы. |
-| `Quiz` | Сабаққа тиесілі тест. |
-| `QuizQuestion` | Тест сұрақтары, жауап нұсқалары және түсіндірмесі. |
-| `LessonProgress` | Пайдаланушының сабақ аяқтауы мен ұпайы. |
-| `Instrument` | Виртуалды нарықтың ойдан шығарылған акция/облигация параметрлері. |
-| `SimAccount` | Пайдаланушының виртуалды портфелі мен бастапқы капиталы. |
-| `SimPosition` | Виртуалды портфельдегі құрал саны мен өзіндік құны. |
-| `SimOrder` | Виртуалды сатып алу/сату тарихы және комиссиясы. |
-| `SimPayment` | Облигация купоны/өтеуіне қатысты симуляциялық төлем. |
-| `SimSettings` | Симулятордың бастапқы капиталы мен комиссия баптауы. |
-| `Scenario` | Баға мен кірістілікке арналған уақытпен шектелген оқу сценарийі. |
-| `_prisma_migrations` | Prisma қолданған миграциялардың ішкі журналы. |
-
-Қатынастардың ықшам көрінісі:
+## Негізгі кестелер
 
 ```mermaid
 erDiagram
-  users ||--o{ sessions : has
-  users ||--o| ledgers : owns
-  ledgers ||--o{ accounts : contains
-  ledgers ||--o{ categories : contains
-  ledgers ||--o{ transactions : contains
-  ledgers ||--o{ goals : contains
-  ledgers ||--o| budgets : contains
-  accounts ||--o{ transactions : source_account
-  categories ||--o{ transactions : classifies
-  users ||--o{ LessonProgress : learns
-  Track ||--o{ CourseModule : groups
-  CourseModule ||--o{ Lesson : contains
-  Lesson ||--o| Quiz : checks
-  Quiz ||--o{ QuizQuestion : asks
-  users ||--o| SimAccount : owns
-  SimAccount ||--o{ SimPosition : holds
-  Instrument ||--o{ SimPosition : instrument
-  users ||--o{ Supervision : supervised
-  Supervision ||--o{ CoachMessage : contains
-  Supervision ||--o{ VirtualGrant : records
+    users ||--o{ sessions : authenticates
+    users ||--o| ledgers : owns
+    ledgers ||--o{ accounts : contains
+    ledgers ||--o{ categories : contains
+    ledgers ||--o{ goals : contains
+    accounts ||--o{ transactions : records
+    categories ||--o{ transactions : labels
+    goals o|--o{ transactions : "goalId"
+    users ||--o{ LessonProgress : earns
+    Track ||--o{ CourseModule : includes
+    CourseModule ||--o{ Lesson : includes
+    Lesson ||--o{ LessonProgress : records
+    Lesson ||--o| Quiz : includes
+    Quiz ||--o{ QuizQuestion : includes
+    users ||--o| SimAccount : opens
+    SimAccount ||--o{ SimOrder : submits
+    SimAccount ||--o{ SimPosition : holds
+    Instrument ||--o{ SimOrder : identifies
 ```
 
-Кіші әріппен берілген кестелер Prisma схемасында `@@map` арқылы көрсетілген; кейбір кестелер үлгінің атауын сол күйінде қолданады. `UserRole`, `AccountStatus`, `InstrumentKind` — кесте емес, PostgreSQL enum түрлері.
+`accounts.initialBalance`, `transactions.amount`, `goals.targetAmount`, `goals.savedAmount`, `budgets.income`, `VirtualGrant.amount`, `StudySample.amount`, `SimAccount.cash`, `SimOrder.price`, `SimOrder.fee`, `SimOrder.realizedPnl`, `SimPosition.cost` және `SimPayment.amount` бүтін кіші бірлікпен сақталады. **100 теңге = 10 000 тиын.** Төмендегі `/ 100.0` тек көрсету үшін.
 
-## Акция мен облигацияны қайдан зерттеуге болады
+## Алты SELECT сұрауы
 
-`/market` бетінде портфель құрамын көрсететін бір диаграмма бар. Симулятордағы компаниялар мен бағалар — оқу үшін жасалған шартты деректер; олар KASE бағаларынан алынбайды және нақты бағалы қағазға сәйкес келмейді. Өз бетіңізбен зерттеу үшін KASE ресми тізімдері ашылады:
+1. Пайдаланушы және демо профиль саны. `total` барлық аккаунт, `demo` демо белгісі бар аккаунт.
 
-- [Акциялар тізімі](https://kase.kz/kz/investors/instruments/shares) — тикер мен эмитент бойынша іздеу.
-- [Облигациялар тізімі](https://kase.kz/kz/investors/instruments/bonds) — борыштық құралдарды қарау.
-- [Бағалы қағаздардың нарықтық бағалары](https://kase.kz/en/information/market-prices) — KASE түсіндірген ағымдағы және тарихи бағалар туралы ақпарат.
+   ```sql
+   SELECT count(*) AS total, count(*) FILTER (WHERE "isDemo") AS demo FROM public.users;
+   ```
 
-Сілтемелер 2026-12-01 күні тексерілді. Қолданба сыртқы беттердегі ақпаратты өз бағаларына автоматты қоспайды; симулятор оқу режимінде қалады.
+2. Әр бағыттағы жария сабақ саны. `slug` URL коды, `lessons` жария сан.
 
-## Ақша сомалары қалай жазылады
+   ```sql
+   SELECT t.slug, count(l.id) AS lessons
+   FROM public."Track" t
+   LEFT JOIN public."CourseModule" m ON m."trackId" = t.id AND m.published
+   LEFT JOIN public."Lesson" l ON l."moduleId" = m.id AND l.published
+   WHERE t.published GROUP BY t.slug ORDER BY t.slug;
+   ```
 
-Ақша `BigInt` түрінде бүтін **тиынмен** сақталады: **100 ₸ = 10000**. Сандар `float` немесе дөңгелектелетін ондық бөлшек ретінде сақталмайды.
+3. Шоттың есептелген қалдығы. `balance_kzt` KZT шотының бастапқы сомасы және таңбалы операциялары.
 
-Тиынмен сақталатын негізгі бағандар:
+   ```sql
+   SELECT a.id, a.name, (a."initialBalance" + coalesce(sum(CASE WHEN t.type = 'income' THEN t.amount ELSE -t.amount END), 0)) / 100.0 AS balance_kzt
+   FROM public.accounts a
+   JOIN public.users u ON u.id = a."userId"
+   LEFT JOIN public.transactions t ON t."userId" = a."userId" AND t."accountId" = a.id
+   WHERE u.username = 'replace-me' AND a.currency = 'KZT'
+   GROUP BY a."userId", a.id ORDER BY a.name;
+   ```
 
-- `accounts.initialBalance`
-- `transactions.amount`
-- `goals.targetAmount`, `goals.savedAmount`
-- `budgets.income`, `housing`, `food`, `transport`, `other`
-- `VirtualGrant.amount`
-- `Instrument.basePrice`
-- `SimAccount.cash`, `startingCash`
-- `SimPosition.cost`
-- `SimOrder.price`, `fee`
-- `SimPayment.amount`, `SimSettings.initialCash`
+4. Жинақ сомасы және таза жарналар. `saved_kzt` ағымдағы мақсат, `net_kzt` байланысты толықтыру мен алудың айырмасы.
 
-`transactions` кестесінде ағымдағы баланс сақталмайды. Қолданба оны `бастапқы қалдық + кіріс − шығыс` формуласымен есептейді. Сол себептен баланс екі жерде бөлек сақталып, бір-біріне қайшы келмейді.
+   ```sql
+   SELECT g.id, g.name, g."savedAmount" / 100.0 AS saved_kzt,
+       coalesce(sum(CASE WHEN t.type = 'income' THEN -t.amount ELSE t.amount END), 0) / 100.0 AS net_kzt
+   FROM public.goals g
+   JOIN public.users u ON u.id = g."userId"
+   LEFT JOIN public.transactions t ON t."userId" = g."userId" AND t."goalId" = g.id
+   WHERE u.username = 'replace-me'
+   GROUP BY g."userId", g.id ORDER BY g.name;
+   ```
 
-## Жинақ мақсатына шоттан ақша қосу
+5. KASE құралдарының каталог метадерегі. `symbol` ішкі ID, `ticker` биржадағы код, `lastSyncedAt` метадерек күні.
 
-1. Қолданбада **Жинақ мақсаттары** бетіне өтіп, **Жинақты толықтыру** батырмасын басыңыз.
-2. Көз шотын және соманы таңдаңыз. Қолданба шот қалдығы мен мақсаттың қалған сомасын тексереді.
-3. Табысты болса, сервер `/api/finance` арқылы қаржы жазбасын PostgreSQL-ге бір транзакцияда сақтайды.
+   ```sql
+   SELECT symbol, ticker, kind, isin, currency, "lastSyncedAt"
+   FROM public."Instrument" WHERE source = 'KASE' ORDER BY ticker LIMIT 20;
+   ```
 
-Нақты сақталатын жазбалар:
+6. Қолданылған мигр��циялар. `finished_at` қолдану аяқталған уақыт, `rolled_back_at` қайтару уақыты.
 
-- `transactions` кестесіне көз шоттан **шығыс** жазылады; санаты `qarjy-savings-contribution`.
-- `goals` кестесіндегі `savedAmount` толықтыру сомасына өседі.
-- Бұл операция бөлек `goal_contributions` кестесінде сақталмайды. Байланыс транзакция `id` ішіндегі `qarjy-savings:v1:<ұзындық>:<goalId>:<бірегей бөлік>` таңбасы арқылы жасалады.
-- `categories` кестесінде «Жинаққа бөлу» санаты қажет болса қосылады.
+   ```sql
+   SELECT migration_name, finished_at, rolled_back_at
+   FROM public._prisma_migrations ORDER BY started_at DESC LIMIT 20;
+   ```
 
-Код дәлелі: `app/goals/page.tsx` транзакцияны жасайды; `lib/finance-records.ts` толықтыруды тексеріп, мақсат сомасын есептейді; `lib/finance-postgres.ts` шоттарды, транзакцияларды және мақсаттарды Prisma транзакциясында жазады; `app/api/finance/route.ts` авторизацияланған сақтау сұрауын өңдейді.
+## Толықтыруды растау және Prisma Studio
 
-Мақсат құрғанда «Қазір жиналған сома» қолмен енгізілуі мүмкін. Қолданыстағы схема оны шоттан аударым деп есептемейді. `db:verify` осыны бөлек бастапқы қалдық ретінде санап көрсетеді; сондықтан әр мақсатта `savedAmount` тек аударымдардың сомасына тең болуы шарт емес.
+1. `/accounts` бетінен сынақ шотының қалдығын, `/goals` бетінен жинақ сомасын жазыңыз.
+2. Мақсатты сол шоттан аз сомамен толықтырыңыз. 3 және 4-сұрауда шот пен мақсаттың өзгерісі тең болғанын тексеріңіз. Айлық кәдімгі шығыс толықтыруға өспейді.
+3. Транзакцияны өңдеп немесе өшіріп, шот пен мақсатты қайта салыстырыңыз. Бұрын қолмен берілген бастапқы жинақ болғанда `saved_kzt` мен `net_kzt` айырмасы оның бастапқы сомасын көрсетеді.
 
-## Деректерді өзіңіз қарау
-
-### Қолданбада
-
-- `/goals` → мақсат картасы → **Жинақты толықтыру**: қай шот таңдалғанын көріңіз.
-- `/transactions` → санатты **Жинаққа бөлу** бойынша сүзгілеп, күнін, сомасын және сипаттамасын тексеріңіз.
-- `/accounts` → көз шоттың балансын қараңыз. Толықтыру шығыс болғандықтан ол азаяды.
-
-### Neon SQL Editor-де
-
-Neon Console-де дұрыс project → branch → database → `public` схемасын таңдаңыз. Мысалдағы пайдаланушы атын өзіңіздікіне ауыстырыңыз. Бұл сұрау тек `SELECT` орындайды:
-
-```sql
-SELECT t.date,
-       t.description,
-       t.amount::numeric / 100 AS amount_tenge,
-       a.name AS source_account,
-       c.name AS category
-FROM public.transactions AS t
-JOIN public.users AS u ON u.id = t."userId"
-LEFT JOIN public.accounts AS a
-  ON a."userId" = t."userId" AND a.id = t."accountId"
-LEFT JOIN public.categories AS c
-  ON c."userId" = t."userId" AND c.id = t."categoryId"
-WHERE u.username = 'demo-22e1668f'
-  AND t."categoryId" = 'qarjy-savings-contribution'
-  AND t.type = 'expense'
-  AND t.id LIKE 'qarjy-savings:v1:%'
-ORDER BY t.date DESC, t.position ASC;
-```
-
-`amount_tenge` экранға теңгемен шығарылады, бірақ кестеде бастапқы `amount` тиын түрінде қалады. `transactions` кестесін ашқанда Neon-ның branch/database таңдауы қолданбадағы `DATABASE_URL`-ге сәйкес екенін тексеріңіз.
-
-### Prisma Studio-де
-
-Жоба бумасында `npx prisma studio` іске қосыңыз. Жергілікті `.env.local` дұрыс Neon жобасына бағытталғанын алдын ала тексеріңіз. `transactions`, `goals`, `accounts` кестелерін ашыңыз. Prisma Studio-да мәндерді өзгертуге болады, сондықтан деректерді тек қарау керек болса ешбір edit/save батырмасын баспаңыз.
-
-### Терминалда
-
-```powershell
-npm run db:inspect -- --user demo-22e1668f
-npm run db:verify
-```
-
-Екі команда да `DATABASE_URL` бойынша қайталанбайтын `READ ONLY` транзакция ашады. `db:inspect` пароль хэшін, сессия токенін оқымайды. Ақша теңгемен көрсетіледі.
-
-`db:inspect` соңғы 10 жеке транзакцияны, мақсатқа жарналарды және виртуалды портфельді (қолдағы виртуалды сома, позициялар, соңғы тапсырыстар мен купондар) көрсетеді. Ол пароль хэштері мен сессия токендерін шығармайды.
-
-## Ескі файл және қалпына келтіру
-
-SQLite тәжірибесіне арналған `financial-literacy-sqlite/data/qarjy.sqlite` файлы Neon жазбаларының көшірмесі ретінде ғана жасалған: **688** жолдың кілттері Neon-да болды, қосымша жол табылмады; уақытша сессиялар әдейі көшірілмеген. Сіз растаған соң тек сол бөлек көшірме бумасы жойылды. Ол қорғаныс көшірмесі ретінде қалдырылған жоқ.
-
-Ескі JSON дерек файлы бұған бөлек: `financial-literacy/data/finance.json`. Ол бастапқы `financial-literacy` бумасында орнында қалды, мазмұны ашылған жоқ және Git status-та көрсетілмейді. `.gitignore` оны `data/` ережесімен жасырады. Қазіргі `financial-literacy-audit` жобасында резервтік дамп табылған жоқ. Бұл JSON-ды осы тексеруде Neon-ға қалпына келтірмедім.
-
-Жобада `FINANCE_API_KEY` арқылы бұрынғы серверлік JSON-ды бір рет импорттайтын legacy жол және `db:import-sqlite` деген бөлек ескі SQLite → PostgreSQL миграция құралы бар. Екеуі де қазіргі негізгі сақтау қоймасы емес. `db:import-sqlite` бос PostgreSQL target шаарддаг; қолданыстағы Neon-ға жүгіртпеңіз. Қалпына келтіруді алдымен бөлек бос сынақ базасында тексеру керек. SQLite файлын, JSON файлын, `.env.local` немесе қосылым жолын GitHub-қа салмаңыз.
+Жергілікті ортада `npm exec -- prisma studio` орындап, браузердегі Prisma Studio кестелерін қараңыз. Өңдеу мүмкіндігі бар болғандықтан, қорғау кезінде SQL Editor-дағы жоғарыдағы SELECT сұраулары деректерді қауіпсіз көрсетуге қолайлы.

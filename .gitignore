@@ -42,12 +42,11 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# local backend database
+# Local PostgreSQL archives belong outside the project.
 /data/
-*.sqlite
-*.sqlite-*
-*.sqlite3
-*.sqlite3-*
+*.dump
+*.backup
+*.dump.partial
 !/.env.example
 /lib/generated/prisma/
 .neon

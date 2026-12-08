@@ -1,5 +1,6 @@
 import { contributionGoalId } from "../lib/finance-records.ts";
 import type { Transaction as FinanceTransaction } from "../types/finance.ts";
+import { Prisma } from "../lib/generated/prisma/client.ts";
 import { database, databaseSchema, readOnly } from "./db-readonly.ts";
 
 type ForeignKeyRow = {
@@ -7,7 +8,8 @@ type ForeignKeyRow = {
   parentSchema: string; parentTable: string; childColumn: string; parentColumn: string;
   ordinal: number | bigint;
 };
-const quote = (identifier: string) => `"${identifier.replaceAll('"', '""')}"`;
+// The catalog supplies SQL identifiers, which PostgreSQL parameters cannot represent.
+const identifier = (name: string) => Prisma.raw(`"${name.replaceAll('"', '""')}"`);
 
 let phase = "READ ONLY транзакцияны ашу";
 try {
@@ -17,7 +19,7 @@ try {
       instruments, simAccounts, scenarios, simSettings, foreignKeys] = await Promise.all([
       tx.user.count(), tx.user.count({ where: { isDemo: true } }),
       tx.account.findMany({ select: { userId: true, id: true, initialBalance: true } }),
-      tx.transaction.findMany({ select: { userId: true, id: true, accountId: true, categoryId: true, type: true, amount: true } }),
+      tx.transaction.findMany({ select: { userId: true, id: true, accountId: true, categoryId: true, type: true, amount: true, goalId: true } }),
       tx.goal.findMany({ select: { userId: true, id: true, savedAmount: true } }),
       tx.track.count(), tx.courseModule.count(), tx.lesson.count(), tx.quiz.count(), tx.quizQuestion.count(),
       tx.instrument.count(), tx.simAccount.count(), tx.scenario.count(), tx.simSettings.count(),
@@ -59,12 +61,12 @@ try {
     let contributions = 0;
     let contributionsWithoutGoal = 0;
     for (const row of transactions) {
-      const goalId = contributionGoalId(row as Pick<FinanceTransaction, "id" | "type" | "categoryId">);
+      const goalId = row.goalId ?? contributionGoalId(row as Pick<FinanceTransaction, "id" | "type" | "categoryId">);
       if (!goalId) continue;
       contributions++;
       const key = goalKey(row.userId, goalId);
       if (!goalSet.has(key)) { contributionsWithoutGoal++; continue; }
-      goalSums.set(key, (goalSums.get(key) ?? 0n) + row.amount);
+      goalSums.set(key, (goalSums.get(key) ?? 0n) + (row.type === "income" ? -row.amount : row.amount));
     }
     const overfundedGoalRecords = goals.filter((goal) => (goalSums.get(goalKey(goal.userId, goal.id)) ?? 0n) > goal.savedAmount).length;
     const goalsWithOpeningAmount = goals.filter((goal) => (goal.savedAmount - (goalSums.get(goalKey(goal.userId, goal.id)) ?? 0n)) > 0n).length;
@@ -79,10 +81,14 @@ try {
       group.sort((a, b) => Number(a.ordinal) - Number(b.ordinal));
       const first = group[0];
       phase = `${first.childTable} сыртқы кілтін тексеру`;
-      const join = group.map((row, index) => `c.${quote(row.childColumn)} = p.${quote(group[index].parentColumn)}`).join(" AND ");
-      const notNull = group.map((row) => `c.${quote(row.childColumn)} IS NOT NULL`).join(" AND ");
-      const sql = `SELECT COUNT(*) AS count FROM ${quote(first.childSchema)}.${quote(first.childTable)} c LEFT JOIN ${quote(first.parentSchema)}.${quote(first.parentTable)} p ON ${join} WHERE ${notNull} AND p.${quote(first.parentColumn)} IS NULL`;
-      const rows = await tx.$queryRawUnsafe<Array<{ count: bigint }>>(sql);
+      const join = Prisma.join(group.map(row => Prisma.sql`c.${identifier(row.childColumn)} = p.${identifier(row.parentColumn)}`), " AND ");
+      const notNull = Prisma.join(group.map(row => Prisma.sql`c.${identifier(row.childColumn)} IS NOT NULL`), " AND ");
+      const rows = await tx.$queryRaw<Array<{ count: bigint }>>(Prisma.sql`
+        SELECT COUNT(*) AS count
+        FROM ${identifier(first.childSchema)}.${identifier(first.childTable)} c
+        LEFT JOIN ${identifier(first.parentSchema)}.${identifier(first.parentTable)} p ON ${join}
+        WHERE ${notNull} AND p.${identifier(first.parentColumn)} IS NULL
+      `);
       orphanRows += Number(rows[0]?.count ?? 0n);
     }
 

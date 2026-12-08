@@ -4,8 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useI18n } from "@/components/i18n-provider";
 import { Modal, PageHeading } from "@/components/ui";
-import { BuiltinLessons } from "@/components/builtin-lessons";
-import { lessons as builtinLessons } from "@/lib/finance";
+import { CourseText } from "@/components/course-text";
 
 type Text = Record<"kk" | "ru" | "en", string>;
 type Lesson = { slug: string; title: Text; progress: { score: number }[] };
@@ -25,14 +24,6 @@ const labels = {
   done: {kk:"Бағыт аяқталды",ru:"Трек завершён",en:"Track completed"},
   score: {kk:"Нәтиже",ru:"Результат",en:"Score"},
 };
-function CourseText({ content }: { content: string }) {
-  return content.split(/\r?\n/).map((line, index) => {
-    if (!line.trim()) return null;
-    if (line.startsWith("# ")) return <h3 key={index}>{line.slice(2)}</h3>;
-    if (line.startsWith("## ")) return <h4 key={index}>{line.slice(3)}</h4>;
-    return <p key={index}>{line.startsWith("- ") ? "• " + line.slice(2) : line}</p>;
-  });
-}
 function safeSource(input: string | null) {
   try { const url = new URL(input ?? ""); return url.protocol === "https:" ? url.href : null; }
   catch { return null; }
@@ -60,7 +51,9 @@ export default function LearnPage() {
   }, [request]);
   useEffect(() => {
     const key = window.location.hash.slice(1);
-    if (/^[a-z0-9-]{1,80}$/.test(key) && !builtinLessons.some((lesson) => lesson.id === key)) setTimeout(() => setSlug(key), 0);
+    if (!/^[a-z0-9-]{1,80}$/.test(key)) return;
+    const openFromLink = setTimeout(() => setSlug(key), 0);
+    return () => clearTimeout(openFromLink);
   }, []);
   useEffect(() => {
     if (!slug) return;
@@ -113,9 +106,9 @@ export default function LearnPage() {
       </>}
       <Link href="/dashboard" className="button button-outline">{t("dashboard")}</Link>
       {next && <button type="button" className="button button-primary" onClick={() => open(next)}>{labels.continue[locale]}</button>}
+      {done > 0 && <Link href="/learn/complete" className="button button-outline">{t("courseCompletion")}</Link>}
     </PageHeading>
     <p className="text-muted">{t("lessonEducationNote")}</p>
-    <BuiltinLessons/>
     {!slug && errors}
     {!catalog && !failed && <p role="status">{t("loading")}</p>}
     {catalog && <section className="panel space-y-3">
@@ -157,7 +150,7 @@ export default function LearnPage() {
       {detail && <div className="space-y-4">
         <div className="lesson-reader"><CourseText content={body}/></div>
         {source && <p><a className="text-link" href={source} target="_blank" rel="noreferrer">{t("source")}</a>
-          {detail.lastReviewed && " · " + t("lessonReviewed", { date: date(detail.lastReviewed, true) })}</p>}
+          {" · " + (detail.lastReviewed ? t("lessonReviewed", { date: date(detail.lastReviewed, true) }) : t("courseNeedsReview"))}</p>}
         {questions.map((question, index) => <fieldset className="lesson-quiz space-y-2" key={question.id}>
           <legend>{question.prompt[locale]}</legend>
           {question.choices[locale].map((choice, option) => <label className="quiz-option" key={option}>
@@ -171,6 +164,8 @@ export default function LearnPage() {
           disabled={busy || !questions.every((_, index) => typeof answers[index] === "number")}
           onClick={() => void finish()}>{t("finishLesson")}</button>}
         {score && <p role="status">{labels.score[locale]} · {score.score}%</p>}
+        {(detail.slug === "emergency-fund" || detail.slug === "lesson-3") && <Link className="button button-outline" href="/goals">{t("courseGoalAction")}</Link>}
+        {["bonds", "stocks", "kase", "markets"].includes(detail.slug) && <Link className="button button-outline" href="/market">{t("courseMarketAction")}</Link>}
       </div>}
     </Modal>}
   </div>;

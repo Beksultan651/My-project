@@ -26,6 +26,7 @@ model AdminContent {
   parent AdminContent? @relation("ContentTree",fields:[parentId],references:[id])
   children AdminContent[] @relation("ContentTree")
   archived Boolean @default(false)
+  isSample Boolean @default(false)
   updatedAt DateTime @updatedAt
   @@index([kind,archived])
 }
@@ -130,6 +131,8 @@ model Transaction {
   position    Int
   accountId   String
   categoryId  String
+  purpose     String @default("ordinary")
+  goalId      String?
   type        String
   amount      BigInt
   description String
@@ -139,9 +142,12 @@ model Transaction {
   ledger      Ledger @relation(fields: [userId], references: [userId], onDelete: Cascade)
   account     Account @relation(fields: [userId, accountId], references: [userId, id], onDelete: NoAction)
   category    Category @relation(fields: [userId, categoryId], references: [userId, id], onDelete: NoAction)
+  goal        Goal? @relation(fields: [userId, goalId], references: [userId, id], onDelete: NoAction)
   @@id([userId, id])
   @@index([userId, accountId])
   @@index([userId, categoryId])
+  @@index([userId, date])
+  @@index([userId, goalId])
   @@map("transactions")
 }
 
@@ -156,6 +162,7 @@ model Goal {
   createdAt    String
   updatedAt    String
   ledger       Ledger @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  contributions Transaction[]
   @@id([userId, id])
   @@map("goals")
 }
@@ -232,6 +239,7 @@ model AdminEvent {
   student String
   action String
   reference String
+  isSample Boolean @default(false)
   createdAt DateTime @default(now())
   @@index([actor,createdAt])
 }
@@ -240,6 +248,26 @@ model LearningDemoProfile {
   adminId   String   @id
   createdAt DateTime @default(now())
   admin     User     @relation(fields: [adminId], references: [id], onDelete: Cascade)
+}
+
+enum StudySampleKind {
+  TASK
+  MESSAGE
+  EXPENSE
+  ANNOUNCEMENT
+  BUDGET
+}
+
+model StudySample {
+  id        String @id
+  kind      StudySampleKind
+  position  Int
+  text      Json
+  category  Json?
+  amount    BigInt?
+  isSample  Boolean @default(true)
+
+  @@index([isSample, kind, position])
 }
 
 model LearningTask {
@@ -351,6 +379,15 @@ model Instrument {
   yieldBps Int @default(0)
   maturityMonth Int @default(0)
   enabled Boolean @default(true)
+  source String @default("BUILTIN")
+  ticker String? @unique
+  catalogNames Json?
+  isin String?
+  currency String?
+  catalogCouponBps Int?
+  catalogMaturity String?
+  sourceUrl String?
+  lastSyncedAt DateTime?
   positions SimPosition[]
   orders SimOrder[]
   payments SimPayment[]
@@ -382,6 +419,7 @@ model SimOrder {
   quantity Int
   price BigInt
   fee BigInt
+  realizedPnl BigInt?
   createdAt DateTime @default(now())
   account SimAccount @relation(fields:[userId], references:[userId], onDelete:Cascade)
   instrument Instrument @relation(fields:[symbol], references:[symbol], onDelete:Restrict)

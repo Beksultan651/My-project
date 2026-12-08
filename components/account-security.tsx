@@ -9,11 +9,11 @@ type Session = { current: boolean; expiresAt: string };
 
 export function AccountSecurity() {
   const { t, locale } = useI18n();
-  const { logout } = useFinance();
+  const { logout, data } = useFinance();
   const [sessions, setSessions] = useState<Session[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
-  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [accountAction, setAccountAction] = useState<"archive" | "delete" | null>(null);
   const [failure, setFailure] = useState("");
   const [notice, setNotice] = useState("");
   const refresh = useCallback(async (signal?: AbortSignal) => {
@@ -64,9 +64,10 @@ export function AccountSecurity() {
     setBusy(true);
     setFailure("");
     try {
+      const form = new FormData(event.currentTarget);
       const response = await fetch("/api/profile/archive", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password: new FormData(event.currentTarget).get("password") }),
+        method: accountAction === "delete" ? "DELETE" : "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: form.get("password"), ...(accountAction === "delete" ? { confirmUsername: form.get("username") } : {}) }),
       });
       if (!response.ok) {
         const result = await response.json().catch(() => ({})) as { error?: string };
@@ -104,15 +105,17 @@ export function AccountSecurity() {
       </ul>
     </div>
     <button type="button" className="button button-outline" disabled={busy} onClick={() => setConfirm(true)}>{t("securitySignOutAll")}</button>
-    <button type="button" className="button button-outline" disabled={busy} onClick={() => { setFailure(""); setArchiveOpen(true); }}>{t("securityArchive")}</button>
-    {archiveOpen && <Modal open title={t("securityArchive")} onClose={() => { if (!busy) { setArchiveOpen(false); setFailure(""); } }}>
-      <p>{t("securityArchiveDetail")}</p>
+    <button type="button" className="button button-outline" disabled={busy} onClick={() => { setFailure(""); setAccountAction("archive"); }}>{t("securityArchive")}</button>
+    <button type="button" className="button button-outline danger-button" disabled={busy} onClick={() => { setFailure(""); setAccountAction("delete"); }}>{t("securityDelete")}</button>
+    {accountAction && <Modal open title={t(accountAction === "delete" ? "securityDelete" : "securityArchive")} onClose={() => { if (!busy) { setAccountAction(null); setFailure(""); } }}>
+      <p>{t(accountAction === "delete" ? "securityDeleteDetail" : "securityArchiveDetail")}</p>
       <form className="form-stack" onSubmit={archive}>
+        {accountAction === "delete" && <label>{t("securityDeleteConfirm", { username: data.user?.username ?? "" })}<input required name="username" maxLength={40} autoComplete="off" /></label>}
         <label>{t("securityCurrentPassword")}<input required name="password" type="password" minLength={12} maxLength={128} autoComplete="current-password" /></label>
         {failure && <p role="alert" className="form-error">{failure}</p>}
         <div className="modal-actions">
-          <button type="button" className="button button-outline" disabled={busy} onClick={() => setArchiveOpen(false)}>{t("cancel")}</button>
-          <button type="submit" className="button button-primary" disabled={busy}>{t("securityArchive")}</button>
+          <button type="button" className="button button-outline" disabled={busy} onClick={() => setAccountAction(null)}>{t("cancel")}</button>
+          <button type="submit" className="button button-primary" disabled={busy}>{t(accountAction === "delete" ? "securityDelete" : "securityArchive")}</button>
         </div>
       </form>
     </Modal>}

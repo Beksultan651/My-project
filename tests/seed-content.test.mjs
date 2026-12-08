@@ -20,6 +20,8 @@ test("content seed preserves edited lessons and slugs across repeated runs", asy
   const lessonCount = await db.lesson.count();
   const marker = "qa-" + randomUUID();
   try {
+    await db.user.create({ data: { id: marker, username: marker, salt: "", hash: "", isDemo: true,
+      ledger: { create: { revision: 1, theme: "light", completedLessons: [lesson.slug] } } } });
     await db.track.update({ where: { id: track.id }, data: { slug: marker + "-track" } });
     await db.lesson.update({
       where: { id: lesson.id },
@@ -37,7 +39,11 @@ test("content seed preserves edited lessons and slugs across repeated runs", asy
     assert.equal(currentLesson.contentKk, marker);
     assert.equal(await db.track.count(), trackCount);
     assert.equal(await db.lesson.count(), lessonCount);
+    assert.equal(await db.lessonProgress.count({ where: { userId: marker, lessonId: lesson.id, score: 100 } }), 1);
+    const legacy = await db.ledger.findUniqueOrThrow({ where: { userId: marker } });
+    assert.deepEqual(legacy.completedLessons, [lesson.slug]);
   } finally {
+    await db.user.deleteMany({ where: { id: marker } });
     await db.lesson.update({ where: { id: lesson.id }, data: { slug: lesson.slug, contentKk: lesson.contentKk } });
     await db.track.update({ where: { id: track.id }, data: { slug: track.slug } });
     await db.$disconnect();

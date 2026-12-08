@@ -16,10 +16,9 @@ type Snapshot = FinanceData & {
   storageError: "" | MessageKey;
   user: Viewer | null;
   revision: number;
-  legacyAvailable: boolean;
 };
 const initial: Snapshot = {
-  ...blankFinance(), initialized: false, today: "", storageError: "", user: null, revision: 0, legacyAvailable: false,
+  ...blankFinance(), initialized: false, today: "", storageError: "", user: null, revision: 0,
 };
 let snapshot = initial;
 let pending: Promise<unknown> = Promise.resolve();
@@ -53,14 +52,14 @@ async function refresh() {
       return false;
     }
     if (!response.ok) throw new Error();
-    const saved = await response.json() as { user: Viewer; data: unknown; version: number; legacyAvailable: boolean };
+    const saved = await response.json() as { user: Viewer; data: unknown; version: number };
     const sameUser = snapshot.user?.id === saved.user.id;
     const initialFinance = sameUser && snapshot.revision === 0 ? financeOnly(snapshot)
       : newFinance(new Date().toISOString(), matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
     if (!(saved.version === 0 && saved.data === null) && !isFinanceData(saved.data)) throw new Error();
     const data = isFinanceData(saved.data) ? saved.data : initialFinance;
     publish({ ...data, user: saved.user, revision: saved.version, initialized: true, today: localToday(),
-      storageError: "", legacyAvailable: saved.legacyAvailable });
+      storageError: "" });
     return true;
   } catch {
     publish({ ...snapshot, initialized: true, storageError: "serverUnavailable" });
@@ -123,7 +122,7 @@ function logout(everywhere = false) {
   });
 }
 
-async function persist(current: Snapshot, input: { data: FinanceData } | { source: "legacy"; password: string }): Promise<MessageKey | null> {
+async function persist(current: Snapshot, input: { data: FinanceData }): Promise<MessageKey | null> {
   if (!current.user) return "authError";
   try {
     const response = await fetch("/api/finance", {
@@ -141,9 +140,9 @@ async function persist(current: Snapshot, input: { data: FinanceData } | { sourc
       return error;
     }
     const result = await response.json();
-    const data = "data" in input ? input.data : result.data;
+    const data = input.data;
     if (!isFinanceData(data) || result.version !== current.revision + 1) throw new Error();
-    publish({ ...current, ...financeOnly(data), revision: result.version, legacyAvailable: false, today: localToday(), storageError: "" });
+    publish({ ...current, ...financeOnly(data), revision: result.version, today: localToday(), storageError: "" });
     return null;
   } catch {
     publish({ ...current, storageError: "storageSave" });
@@ -165,12 +164,11 @@ function commit(change: (data: FinanceData) => FinanceChange) {
 const update = async (recipe: (data: FinanceData) => FinanceData) => (await commit(data => ({ data: recipe(data) }))) === null;
 const save = (action: FinanceAction) => commit(data => applyFinanceAction(data, action));
 
-function importLocal(source: "browser" | "legacy", password = "") {
+function importLocal() {
   const userId = snapshot.user?.id;
   return enqueue(async (): Promise<MessageKey | null> => {
     const current = snapshot;
     if (!userId || current.user?.id !== userId || current.revision !== 0) return "authAlreadyImported";
-    if (source === "legacy") return persist(current, { source, password });
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       const data = raw === null ? null : decodeFinance(raw, new Date().toISOString());

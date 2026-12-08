@@ -37,6 +37,18 @@ test("supervision permission, virtual grants, audit trail and conversations", as
       user = await fixture(false),
       other = await fixture(false);
     assert.equal((await call(null)).status, 401);
+    assert.equal((await call(user, { action: "resetSampleData" })).status, 403);
+    assert.equal((await call(admin, { action: "resetSampleData" })).status, 200);
+    const sampleRows = (await call(user)).data.samples;
+    for (const kind of ["TASK", "MESSAGE", "EXPENSE", "ANNOUNCEMENT"]) {
+      assert.equal(sampleRows.filter(row => row.kind === kind).length, 10);
+    }
+    assert.equal(sampleRows.filter(row => row.kind === "EXPENSE").reduce((sum, row) => sum + BigInt(row.amount), 0n), 1_400_000n);
+    assert.equal((await call(admin, { action: "resetSampleData" })).status, 200);
+    assert.deepEqual((await call(user)).data.samples, sampleRows);
+    assert.equal(await db.adminEvent.count({ where: { isSample: true } }), 10);
+    assert.equal(await db.adminContent.count({ where: { isSample: true } }), 20);
+    assert.equal(await db.ledger.count({ where: { userId: { in: ids } } }), 0);
     const grant = {
       action: "grant",
       peer: user.id,

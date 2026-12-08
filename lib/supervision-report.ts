@@ -14,7 +14,7 @@ export async function createSupervisionReport(tx: Prisma.TransactionClient, acto
   });
   const expenses = await tx.transaction.groupBy({
     by: ["userId"],
-    where: { userId: { in: ids }, type: "expense", account: { currency: "KZT" } },
+    where: { userId: { in: ids }, type: "expense", purpose: "ordinary", account: { currency: "KZT" } },
     _sum: { amount: true },
   });
   const allocations = new Map(grants.map((row) => [row.studentId, row._sum.amount]));

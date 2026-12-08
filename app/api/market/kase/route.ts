@@ -1,34 +1,30 @@
-import { NextResponse } from "next/server";
-
-const endpoint = "https://kase.kz/api/instruments/securities";
+import { getToken, json, sameOrigin } from "@/lib/finance-http";
+import { getFinanceAccountDb } from "@/lib/finance-postgres";
+import { allowCatalogRequest, normalizeCatalogQuery, searchKase, storeKaseInstrument } from "@/lib/kase-catalog";
+import { getPrisma } from "@/lib/prisma";
 
 export async function GET(request: Request) {
+  if (request.headers.has("origin") && !sameOrigin(request)) return json({}, 403);
   const params = new URL(request.url).searchParams;
-  const query = params.get("q")?.trim() ?? "";
-  if (query.length < 2 || query.length > 80) return NextResponse.json({ items: [] });
-  const locale = params.get("lang");
-  const language = locale === "kk" ? "kz" : locale === "ru" ? "ru" : "en";
-  const url = new URL(endpoint);
-  url.search = new URLSearchParams({ search: query, page: "1", per_page: "20" }).toString();
-
+  const query = normalizeCatalogQuery(params.get("q") ?? "");
+  const locale = params.get("lang") ?? "kk";
+  const kind = params.get("kind") || undefined;
+  if (!query || (locale !== "kk" && locale !== "ru" && locale !== "en") ||
+      (kind !== undefined && kind !== "STOCK" && kind !== "BOND")) return json({ items: [] }, 400);
   try {
-    const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
-    if (!response.ok) throw new Error("KASE catalog unavailable");
-    const { results } = await response.json() as { results: Record<string, unknown>[] };
-    if (!Array.isArray(results)) throw new Error("Invalid KASE response");
-
-    const seen = new Set<string>();
-    const items = results.slice(0, 20).flatMap(row => {
-      const ticker = row?.code;
-      if (typeof ticker !== "string" || !ticker || seen.has(ticker)) return [];
-      seen.add(ticker);
-      const name = row[`org_name_${language}`] || row.org_name_en;
-      const type = row[`fin_sec_${language}`] || row.sec_type;
-      return [{ ticker, name: typeof name === "string" ? name : "", type: typeof type === "string" ? type : "",
-        practice: ["share", "bond", "gsec"].includes(String(row.sec_type)) }];
-    });
-    return NextResponse.json({ items });
+    const viewer = await getFinanceAccountDb().session(getToken(request));
+    if (!viewer) return json({}, 401);
+    if (!allowCatalogRequest(viewer.id)) return json({ items: [] }, 429);
+    const result = await searchKase(query, kind);
+    if (result.mode === "live" && result.items.length) {
+      await getPrisma().$transaction(async tx => {
+        for (const instrument of result.items) await storeKaseInstrument(tx, instrument);
+      }, { timeout: 15000 });
+    }
+    return json({ mode: result.mode, items: result.items.map(({ ticker, names, kind, isin }) => ({
+      ticker, name: names[locale], kind, isin,
+    })) });
   } catch {
-    return NextResponse.json({ items: [] }, { status: 502 });
+    return json({ items: [] }, 503);
   }
 }

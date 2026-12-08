@@ -4,6 +4,7 @@ import { getToken, json, readJson, sameOrigin } from "@/lib/finance-http";
 import { parseMoney, validDate } from "@/lib/finance";
 import { lockSupervision } from "@/lib/supervision-access";
 import { createSupervisionReport } from "@/lib/supervision-report";
+import { seedStudySamples } from "@/lib/study-samples";
 
 async function handle(req: Request) {
   if ((req.method !== "GET" || req.headers.has("origin")) && !sameOrigin(req))
@@ -50,6 +51,7 @@ async function handle(req: Request) {
                 amount: true,
                 description: true,
                 type: true,
+                purpose: true,
                 categoryId: true,
               },
             },
@@ -95,7 +97,7 @@ async function handle(req: Request) {
         grants: u.studentLinks.flatMap((x) =>
           x.grants.map((g) => ({ ...g, amount: Number(g.amount) })),
         ),
-        operations: (l?.transactions ?? []).map((x) => ({
+        operations: (l?.transactions ?? []).filter(x => x.purpose === "ordinary").map((x) => ({
           date: x.date,
           amount: Number(x.amount),
           type: x.type,
@@ -147,9 +149,21 @@ async function handle(req: Request) {
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 50,
     });
-    return json({ registered, isAdmin, admins, rows, messages, consentEvents });
+    const samples = await db.studySample.findMany({
+      where: { isSample: true }, orderBy: [{ kind: "asc" }, { position: "asc" }, { id: "asc" }], take: 100,
+      select: { id: true, kind: true, text: true, category: true, amount: true },
+    });
+    return json({ registered, isAdmin, admins, rows, messages, consentEvents,
+      samples: samples.map(sample => ({ ...sample, amount: sample.amount === null ? null : sample.amount.toString() })),
+    });
   }
   const b = await readJson(req, 12000);
+  if (b?.action === "resetSampleData") {
+    if (!isAdmin) return json({}, 403);
+    if (Object.keys(b).length !== 1) return json({}, 400);
+    await seedStudySamples(db, true);
+    return json({});
+  }
   if (!b || typeof b.peer !== "string" || b.peer.length > 100) return json({}, 400);
   const studentId = isAdmin ? b.peer : id,
     adminId = isAdmin ? id : b.peer;

@@ -2,6 +2,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { derive, dummySalt, SESSION_SECONDS, tokenHash, type FinanceUser } from "./finance-credentials.ts";
 import { parseMoney } from "./finance.ts";
 import { isFinanceData } from "./finance-storage.ts";
+import { contributionGoalId, transferKey, validSavingsSnapshot } from "./finance-records.ts";
 import type { FinanceData } from "../types/finance";
 import type { Prisma, PrismaClient } from "./generated/prisma/client.ts";
 import { getPrisma } from "./prisma.ts";
@@ -23,12 +24,17 @@ export async function writeLedgerRows(tx: DbTransaction, userId: string, data: F
     id, name, type, initialBalance: BigInt(initialBalance), currency, createdAt,
   })) });
   await tx.category.createMany({ data: ordered(userId, data.categories, ({ id, name, type }) => ({ id, name, type })) });
-  await tx.transaction.createMany({ data: ordered(userId, data.transactions, ({ id, accountId, categoryId, type, amount, description, date, createdAt, updatedAt }) => ({
-    id, accountId, categoryId, type, amount: BigInt(amount), description, date, createdAt, updatedAt,
-  })) });
   await tx.goal.createMany({ data: ordered(userId, data.goals, ({ id, name, targetAmount, savedAmount, deadline, createdAt, updatedAt }) => ({
     id, name, targetAmount: BigInt(targetAmount), savedAmount: BigInt(savedAmount), deadline, createdAt, updatedAt,
   })) });
+  const goals = new Set(data.goals.map(goal => goal.id));
+  await tx.transaction.createMany({ data: ordered(userId, data.transactions, row => {
+    const goal = contributionGoalId(row);
+    const { id, accountId, categoryId, type, amount, description, date, createdAt, updatedAt } = row;
+    return { id, accountId, categoryId, type, amount: BigInt(amount), description, date, createdAt, updatedAt,
+      purpose: goal ? "savings" : transferKey(row) ? "transfer" : "ordinary", goalId: goal && goals.has(goal) ? goal : null,
+    };
+  }) });
   const cents = (value: string) => {
     const parsed = parseMoney(value);
     return parsed === null ? null : BigInt(parsed);
@@ -39,6 +45,25 @@ export async function writeLedgerRows(tx: DbTransaction, userId: string, data: F
     food: cents(data.budget.food), transport: cents(data.budget.transport), other: cents(data.budget.other),
   };
   await tx.budget.upsert({ where: { userId }, create: { userId, ...budget }, update: budget });
+}
+
+async function validNewOutflows(tx: DbTransaction, userId: string, data: FinanceData, hasLedger: boolean) {
+  const movements = data.transactions.filter(row => row.type === "expense" && (contributionGoalId(row) || transferKey(row)));
+  if (!movements.length) return true;
+  const previous = hasLedger ? await tx.transaction.findMany({ where: { userId, id: { in: movements.map(row => row.id) } },
+    select: { id: true, accountId: true, amount: true, purpose: true },
+  }) : [];
+  const old = new Map(previous.map(row => [row.id, row]));
+  const touched = new Set(movements.filter(row => {
+    const prior = old.get(row.id);
+    return !prior || prior.purpose === "ordinary" || prior.accountId !== row.accountId || prior.amount < BigInt(row.amount);
+  }).map(row => row.accountId));
+  const balances = new Map(data.accounts.filter(row => touched.has(row.id)).map(row => [row.id, BigInt(row.initialBalance)]));
+  for (const row of data.transactions) {
+    const value = balances.get(row.accountId);
+    if (value !== undefined) balances.set(row.accountId, value + (row.type === "income" ? BigInt(row.amount) : -BigInt(row.amount)));
+  }
+  return [...balances.values()].every(value => value >= 0n);
 }
 
 async function createLedger(tx: DbTransaction, userId: string, data: FinanceData, revision = 1) {
@@ -160,7 +185,10 @@ export class FinancePostgres {
       version: 2,
       accounts: ledger.accounts.map(row => ({ ...unowned(row), initialBalance: Number(row.initialBalance) })),
       categories: ledger.categories.map(unowned),
-      transactions: ledger.transactions.map(row => ({ ...unowned(row), amount: Number(row.amount) })),
+      transactions: ledger.transactions.map(({ purpose, goalId, ...row }) => {
+        void purpose; void goalId;
+        return { ...unowned(row), amount: Number(row.amount) };
+      }),
       goals: ledger.goals.map(row => ({ ...unowned(row), targetAmount: Number(row.targetAmount), savedAmount: Number(row.savedAmount) })),
       completedLessons: ledger.completedLessons, theme: ledger.theme, budget: ledger.budget?.input,
     };
@@ -169,8 +197,11 @@ export class FinancePostgres {
   }
 
   async save(userId: string, revision: number, data: FinanceData) {
+    if (!validSavingsSnapshot(data)) return false;
     return this.db.$transaction(async tx => {
-      if (revision === 0) return createLedger(tx, userId, data);
+      if (revision === 0) return await validNewOutflows(tx, userId, data, false) && createLedger(tx, userId, data);
+      const [current] = await tx.$queryRaw<{ revision: number }[]>`SELECT revision FROM ledgers WHERE "userId" = ${userId} FOR UPDATE`;
+      if (current?.revision !== revision || !await validNewOutflows(tx, userId, data, true)) return false;
       const result = await tx.ledger.updateMany({
         where: { userId, revision },
         data: { revision: { increment: 1 }, theme: data.theme, completedLessons: data.completedLessons },
@@ -181,20 +212,6 @@ export class FinancePostgres {
     }, { isolationLevel: "ReadCommitted", timeout: 30000 });
   }
 
-  async importLegacy(userId: string, data: FinanceData) {
-    const rejected = new Error("Legacy import conflict");
-    try {
-      return await this.db.$transaction(async tx => {
-        const claim = await tx.legacyClaim.createMany({ data: { singleton: 1, userId }, skipDuplicates: true });
-        if (!claim.count) return false;
-        if (!(await createLedger(tx, userId, data))) throw rejected;
-        return true;
-      }, { timeout: 30000 });
-    } catch (error) {
-      if (error === rejected) return false;
-      throw error;
-    }
-  }
 }
 
 export function getFinanceAccountDb() {

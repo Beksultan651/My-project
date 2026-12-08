@@ -12,7 +12,7 @@ test("a transient failure can recover an existing login without repeating it", a
   await page.route("**/api/finance", async route => {
     if (!signedIn) return route.fulfill({ status: 401, json: { error: "unauthenticated" } });
     if (failedReads++ < 2) return route.fulfill({ status: 503, json: { error: "serverUnavailable" } });
-    return route.fulfill({ status: 200, json: { user: { id: "test-user", username: "test-user" }, version: 0, data: null, legacyAvailable: false } });
+    return route.fulfill({ status: 200, json: { user: { id: "test-user", username: "test-user" }, version: 0, data: null } });
   });
   await page.route("**/api/health", route => route.fulfill({ status: 200, json: { status: "ok" } }));
   await page.goto("/");

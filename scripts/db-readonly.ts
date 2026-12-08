@@ -13,16 +13,16 @@ export type ReadOnlyTransaction = Prisma.TransactionClient;
 
 export function readOnly<T>(operation: (tx: ReadOnlyTransaction) => Promise<T>) {
   return database.$transaction(async (tx) => {
-    await tx.$executeRawUnsafe("SET TRANSACTION READ ONLY");
+    await tx.$executeRaw`SET TRANSACTION READ ONLY`;
     return operation(tx);
   }, { isolationLevel: "RepeatableRead", maxWait: 25_000, timeout: 60_000 });
 }
 
-export function formatTenge(minorUnits: bigint | number | string) {
+export function formatTenge(minorUnits: bigint | number | string, currency = "KZT") {
   const value = BigInt(minorUnits);
   const sign = value < 0n ? "−" : "";
   const absolute = value < 0n ? -value : value;
   const whole = new Intl.NumberFormat("kk-KZ", { maximumFractionDigits: 0 }).format(absolute / 100n);
   const fraction = String(absolute % 100n).padStart(2, "0");
-  return `${sign}${whole}${fraction === "00" ? "" : `,${fraction}`} ₸`;
+  return `${sign}${whole}${fraction === "00" ? "" : `,${fraction}`} ${currency === "KZT" ? "₸" : currency}`;
 }

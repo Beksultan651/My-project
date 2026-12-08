@@ -58,7 +58,10 @@ test("savings contributions select an account and persist through transaction ed
     await row.getByRole("button", { name: "Жинақ: Кітап транзакциясын өңдеу" }).click();
     dialog = page.getByRole("dialog");
     await dialog.locator('input[inputmode="decimal"]').fill("600");
+    const updated = page.waitForResponse(response => new URL(response.url()).pathname === "/api/finance" && response.request().method() === "PUT");
     await dialog.locator('button[type="submit"]').click();
+    expect((await updated).status()).toBe(200);
+    await expect(dialog).toBeHidden();
     await page.goto("/goals");
     await expect(goal.locator(".goal-amount")).toContainText("600");
     await page.goto("/transactions");

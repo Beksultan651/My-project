@@ -5,7 +5,7 @@ import { createPrisma } from "../lib/prisma.ts";
 const url = process.env.TEST_DATABASE_URL;
 if (!url || new URL(url).hostname !== "127.0.0.1") throw new Error("An isolated local test database is required");
 const run = (password: string) => spawnSync(process.execPath, ["scripts/create-admin.ts", "testadmin"], {
-  input: password + "\n", encoding: "utf8", env: { ...process.env, DATABASE_URL: url, DIRECT_URL: url }, timeout: 30000,
+  input: password + "\n", encoding: "utf8", env: { ...process.env, DATABASE_URL: url, DATABASE_URL_UNPOOLED: url }, timeout: 30000,
 });
 const strong = randomUUID() + randomUUID();
 const first = run(strong);

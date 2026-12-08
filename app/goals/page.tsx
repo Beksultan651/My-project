@@ -9,7 +9,7 @@ import { useI18n } from "@/components/i18n-provider";
 import { Icon } from "@/components/icons";
 import { EmptyState, Modal, PageHeading } from "@/components/ui";
 import { goalProgress, parseMoney, totals, validDate } from "@/lib/finance";
-import { contributionGoalId, contributionTransactionId, savingsCategoryId } from "@/lib/finance-records";
+import { contributionGoalId, contributionTransactionId, savingsCategoryId, withdrawalCategoryId } from "@/lib/finance-records";
 import { createRecordId } from "@/lib/record-id";
 import { savingsPlan } from "@/lib/savings-plan";
 import type { MessageKey, MessageParams } from "@/lib/i18n";
@@ -83,7 +83,7 @@ function GoalForm({ goal, suggestion, onClose }: {
   );
 }
 
-function ContributionForm({ goal, onClose }: { goal: SavingsGoal; onClose: () => void }) {
+function ContributionForm({ goal, withdraw = false, onClose }: { goal: SavingsGoal; withdraw?: boolean; onClose: () => void }) {
   const { data, save, notify } = useFinance();
   const { accountLabel } = useFinanceLabels();
   const { t, money } = useI18n();
@@ -92,7 +92,7 @@ function ContributionForm({ goal, onClose }: { goal: SavingsGoal; onClose: () =>
   const [value, setValue] = useState("");
   const [error, setError] = useState<{ key: MessageKey; params?: MessageParams } | null>(null);
   const [pending, setPending] = useState(false);
-  const remaining = goal.targetAmount - goal.savedAmount;
+  const remaining = withdraw ? goal.savedAmount : goal.targetAmount - goal.savedAmount;
   const account = accounts.find((item) => item.id === accountId);
   const balance = account ? totals(data.transactions.filter((item) => item.accountId === account.id), account.initialBalance).balance : 0;
 
@@ -102,12 +102,12 @@ function ContributionForm({ goal, onClose }: { goal: SavingsGoal; onClose: () =>
     if (amount === null || amount <= 0) return setError({ key: "contributionError" });
     if (amount > remaining) return setError({ key: "contributionLimit", params: { amount: money(remaining) } });
     if (!account) return setError({ key: "accountRequired" });
-    if (amount > balance) return setError({ key: "goalAccountInsufficient" });
+    if (!withdraw && amount > balance) return setError({ key: "goalAccountInsufficient" });
     const now = new Date().toISOString();
     const transaction: Transaction = {
       id: contributionTransactionId(goal.id, createRecordId()), accountId: account.id,
-      categoryId: savingsCategoryId, type: "expense", amount,
-      description: t("goalTransferDescription", { name: goal.name }).slice(0, 80),
+      categoryId: withdraw ? withdrawalCategoryId : savingsCategoryId, type: withdraw ? "income" : "expense", amount,
+      description: (withdraw ? `${t("goalWithdraw")} · ${goal.name}` : t("goalTransferDescription", { name: goal.name })).slice(0, 80),
       date: data.today, createdAt: now, updatedAt: now,
     };
     setPending(true);
@@ -115,14 +115,14 @@ function ContributionForm({ goal, onClose }: { goal: SavingsGoal; onClose: () =>
     setPending(false);
     if (failure) return setError({ key: failure });
     onClose();
-    notify(t(amount === remaining ? "goalReached" : "goalContributed"));
+    notify(t(withdraw ? "goalWithdrawn" : amount === remaining ? "goalReached" : "goalContributed"));
   }
 
   return (
-    <Modal open onClose={onClose} title={t("goalAdd")} description={goal.name}>
+    <Modal open onClose={onClose} title={t(withdraw ? "goalWithdraw" : "goalAdd")} description={goal.name}>
       <form className="form-stack" onSubmit={submit}>
         <p className="contribution-note">{t("remaining", { amount: money(remaining) })}</p>
-        <label>{t("goalSourceAccount")}
+        <label>{t(withdraw ? "transferTo" : "goalSourceAccount")}
           <select required value={account?.id ?? ""} onChange={(event) => setAccountId(event.target.value)}>
             <option value="" disabled>{t("accountRequired")}</option>
             {accounts.map((item) => <option key={item.id} value={item.id}>{accountLabel(item)} · KZT</option>)}
@@ -134,12 +134,12 @@ function ContributionForm({ goal, onClose }: { goal: SavingsGoal; onClose: () =>
           <input required inputMode="decimal" value={value} placeholder={t("amountPlaceholder")} maxLength={15}
             onChange={(event) => setValue(event.target.value)}/>
         </label>
-        <p className="text-muted text-sm">{t("goalTransferInfo")}</p>
+        {!withdraw && <p className="text-muted text-sm">{t("goalTransferInfo")}</p>}
         {error && <p className="form-error" role="alert">{t(error.key, error.params)}</p>}
         <div className="modal-actions">
           <button type="button" className="button button-outline" onClick={onClose}>{t("cancel")}</button>
           <button type="submit" disabled={pending || !account} className="button button-primary">
-            <Icon name="check" size={17}/>{t("contribute")}
+            <Icon name="check" size={17}/>{t(withdraw ? "goalWithdraw" : "contribute")}
           </button>
         </div>
       </form>
@@ -172,6 +172,7 @@ export default function GoalsPage() {
   const { t, money, date } = useI18n();
   const [editor, setEditor] = useState<{ goal: SavingsGoal | null; suggestion?: string } | null>(null);
   const [adding, setAdding] = useState<SavingsGoal | null>(null);
+  const [withdrawing, setWithdrawing] = useState<SavingsGoal | null>(null);
   const [deleting, setDeleting] = useState<SavingsGoal | null>(null);
   const savedTotal = data.goals.reduce((sum, goal) => sum + goal.savedAmount, 0);
   const targetTotal = data.goals.reduce((sum, goal) => sum + goal.targetAmount, 0);
@@ -241,6 +242,7 @@ export default function GoalsPage() {
                       onClick={() => setAdding(goal)}>
                       <Icon name={complete ? "check" : "plus"} size={17}/>{t(complete ? "goalComplete" : "goalAdd")}
                     </button>
+                    {goal.savedAmount > 0 && <button type="button" className="button button-outline w-full" onClick={() => setWithdrawing(goal)}>{t("goalWithdraw")}</button>}
                   </article>
                 );
               })}
@@ -259,6 +261,7 @@ export default function GoalsPage() {
       )}
       {editor && <GoalForm {...editor} onClose={() => setEditor(null)}/>}
       {adding && <ContributionForm goal={adding} onClose={() => setAdding(null)}/>}
+      {withdrawing && <ContributionForm goal={withdrawing} withdraw onClose={() => setWithdrawing(null)} />}
       {deleting && <DeleteRecordDialog action={{ collection: "goals", previous: deleting, next: null }}
         title="deleteGoal" done="goalDeleted" onClose={() => setDeleting(null)}>
         {t("deleteGoalPrompt", { title: deleting.name })}

@@ -2,17 +2,20 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Modal, PageHeading } from "@/components/ui";
+import Link from "next/link";
+import { useI18n } from "@/components/i18n-provider";
 
 const types = {module:"Модульдер",lesson:"Сабақтар",quiz:"Тесттер",question:"Сұрақтар",category:"Ортақ санаттар",simulation:"Симуляция параметрлері"};
 type Kind = keyof typeof types;
 const parentKind: Partial<Record<Kind,Kind>> = {lesson:"module",quiz:"lesson",question:"quiz"};
 type Draft = {id:string;kind:Kind;title:string;body:string;parentId:string|null};
-type Item = Draft & {archived:boolean};
+type Item = Draft & {archived:boolean;isSample:boolean};
 const blank = (kind:Kind): Draft => ({id:"",kind,title:"",body:"",parentId:null});
 
 export default function AdminContent() {
   const [items,setItems]=useState<Item[]|null>(null);
-  const [draft,setDraft]=useState(blank("module"));
+  const [draft,setDraft]=useState(blank("category"));
+  const { t }=useI18n();
   const [editor,setEditor]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
@@ -40,7 +43,7 @@ export default function AdminContent() {
     finally{setBusy(false);}
   }
   const parents=items?.filter(item=>!item.archived&&item.kind===parentKind[draft.kind])??[];
-  return <div className="space-y-5"><PageHeading title="Оқу контентінің жобалары"/>
+  return <div className="space-y-5"><PageHeading title="Оқу контентінің жобалары"><Link className="button button-outline" href="/admin/academy">{t("academyAdmin")}</Link></PageHeading>
     <p>Жобалар әкімшілерге көрінеді. Қолданыстағы сабақтар, жеке санаттар мен симуляторлар өз дерек көздерін пайдаланады.</p>
     {error&&<p role="alert" className="form-error">{error}</p>}
     {notice&&<p role="status">{notice}</p>}
@@ -62,7 +65,7 @@ export default function AdminContent() {
         <button type="button" disabled={busy} className="button button-outline" onClick={()=>setEditor(false)}>Бас тарту</button>
       </form></Modal>
       {items.filter(item=>item.kind===draft.kind).map(item=><div key={item.id} className="flex flex-wrap items-center justify-between gap-2 border-t py-3">
-        <span>{item.title} · {item.archived?"Мұрағатта":"Жоба"}</span>
+        <span>{item.title} · {item.archived?"Мұрағатта":"Жоба"}{item.isSample&&<small> · {t("sampleData")}</small>}</span>
         <div className="flex flex-wrap gap-2">
           <button className="button button-outline" disabled={busy} onClick={()=>{setDraft(item);setEditor(true);}}>Өңдеу</button>
           <button className="button button-outline" disabled={busy} onClick={()=>{if(confirm(item.archived?"Жобаны қалпына келтіру керек пе?":"Жобаны мұрағаттау керек пе?"))void save({id:item.id,archived:!item.archived},item.id);}}>{item.archived?"Қалпына келтіру":"Мұрағаттау"}</button>

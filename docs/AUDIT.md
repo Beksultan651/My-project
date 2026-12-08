@@ -104,3 +104,14 @@ The defense branch preserves the size-limited one-time legacy import. Pagination
 | Workflow YAML parsing | Both workflow and Dependabot YAML loaded successfully |
 
 The production build generated 29 static entries and 31 JavaScript or CSS files totaling 1,013,567 uncompressed bytes across all routes. This total is not a single-page download measurement. The installed ESLint 9 line has a deprecation notice. A separate upgrade should validate the Next ESLint package and plugin compatibility.
+# `feat/finish` тексеруі · 2026-12-07
+
+| Бастапқы мәселе | Деңгей | Жасалған өзгеріс және тексеру |
+| --- | --- | --- |
+| `cross-spawn` және `minimatch` тәуелділіктері | Critical, low | Нысаналы npm жаңартуынан кейін `npm audit --audit-level=high` 0 осалдық хабарлады |
+| Ортақ кілтпен бұрынғы сервер файлын алу | Medium | Маршруттан, клиент интерфейсінен және конфигурациядан алынды. Finance API сынағы бұрынғы payload-ты 400 ретінде тексереді |
+| KASE каталогының сыртқы сұрауы және модель бағасын тану | High | Сессия, бір хост, timeout, қысқа retry, TTL, сұрау шегі және офлайн іріктеме. Ағымдағы бағалар виртуалды белгімен көрсетіледі |
+| Жинақ есебіндегі шығыс түрі және мақсат байланысы | High | Атомар сақтауда `purpose` және `goalId` енгізілді. PostgreSQL сынағы байланыс, өңдеу және кері қайтаруды тексереді |
+| Пайдаланушының біржола жоюы | Medium | Өз аккаунты, пароль және пайдаланушы аты расталады. Қорғаныс тексерісі CSRF, сессия мен дерек жойылуына арналған |
+
+Ашық мәселелерге барлық тізімде беттеу, бүкіл интерфейске арналған экран оқитын құрал аудиті, CSP `script-src` саясаты, қайталанатын логиндерге арналған ортақ rate-limit қоймасы және бірнеше қолданба данасымен сынақ кіреді. Нарық каталогының лимиті қолданба процесіне тиесілі. Құпиялылық пен пайдалану шарттары иесі қарайтын үлгілер.

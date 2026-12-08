@@ -26,7 +26,7 @@ async function handle(request: Request) {
       const [counts, sessions, complaints, activities, lessons, grants, unread, registrations] = await Promise.all([
         db().user.groupBy({by:["status"],_count:true}), db().session.findMany({where:{expires:{gt:BigInt(Date.now())},user:{status:"ACTIVE"}},distinct:["userId"],select:{userId:true}}),
         db().complaint.count({where:{reviewed:false}}), db().adminEvent.findMany({where:{actor},orderBy:{createdAt:"desc"},take:30,select:{id:true,action:true,createdAt:true}}),
-        db().ledger.count({where:{NOT:{completedLessons:{isEmpty:true}}}}), db().virtualGrant.count({where:{adminId:actor,link:{active:true}}}),
+        db().user.count({where:{progress:{some:{}}}}), db().virtualGrant.count({where:{adminId:actor,link:{active:true}}}),
         db().coachMessage.count({where:{adminId:actor,fromAdmin:false,readAt:null,link:{active:true}}}),
         db().$queryRaw<{month:string;count:number}[]>`
           SELECT to_char("createdAt" AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Almaty','YYYY-MM') AS month, COUNT(*)::int AS count
@@ -34,7 +34,7 @@ async function handle(request: Request) {
             date_trunc('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Almaty') - interval '5 months'
           GROUP BY 1 ORDER BY 1`,
       ]);
-      const [students, weekly, openAssignments, publishedLessons, completions] = await Promise.all([
+      const [students, weekly, openAssignments, publishedLessons, completions, leaderboard, sampleActivities] = await Promise.all([
         db().user.count({ where: { role: "STUDENT" } }),
         db().user.count({ where: { role: "STUDENT", lastSeenAt: { gte: new Date(Date.now() - 7 * 86400000) } } }),
         db().learningTask.count({ where: { adminId: actor, completed: false, OR: [
@@ -45,9 +45,16 @@ async function handle(request: Request) {
         db().lessonProgress.count({ where: {
           learner: { role: "STUDENT" }, lesson: { published: true, module: { track: { published: true } } },
         } }),
+        db().user.findMany({ where: { isDemo: true, role: "STUDENT" },
+          orderBy: [{ progress: { _count: "desc" } }, { username: "asc" }], take: 10,
+          select: { id: true, fullName: true, username: true, _count: { select: { progress: true } } },
+        }),
+        db().adminEvent.findMany({ where: { isSample: true }, orderBy: [{ createdAt: "desc" }, { id: "asc" }], take: 10,
+          select: { id: true, action: true, createdAt: true },
+        }),
       ]);
       const completionAvg = students && publishedLessons ? Math.round(completions * 100 / (students * publishedLessons)) : 0;
-      return json({counts,sessions:sessions.length,complaints,activities,lessons,grants,unread,registrations,students,weekly,openAssignments,completionAvg});
+      return json({counts,sessions:sessions.length,complaints,activities,lessons,grants,unread,registrations,students,weekly,openAssignments,completionAvg,leaderboard,sampleActivities});
     }
     if (view === "invitations") return json({items:await db().invitation.findMany({where:{creatorId:actor},orderBy:{createdAt:"desc"},take:100,
       select:{id:true,createdAt:true,expiresAt:true,usedAt:true,revokedAt:true}}).then(items=>items.map(item=>({...item,expired:item.expiresAt.getTime()<=Date.now()})))});

@@ -1,12 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import test from "node:test";
-import { promisify } from "node:util";
-import { FinanceAccountDb } from "../lib/finance-account-db.ts";
 import { FinancePostgres } from "../lib/finance-postgres.ts";
 import { createPrisma } from "../lib/prisma.ts";
 import { newFinance } from "../lib/finance-storage.ts";
@@ -58,50 +52,6 @@ test("real PostgreSQL: account isolation, exact amounts, sessions, concurrent wr
   }
 });
 
-test("real PostgreSQL: migrates the old SQLite ledger and rejects a second import", async () => {
-  const url = process.env.TEST_DATABASE_URL;
-  assert.ok(url, "Set TEST_DATABASE_URL to a migrated, dedicated empty test database");
-  const dir = await mkdtemp(join(tmpdir(), "qarjy-postgres-"));
-  const filename = join(dir, "old.sqlite");
-  const username = `source-${randomUUID()}`;
-  const password = "fixture-old-sqlite-password";
-  const data = newFinance(new Date().toISOString(), "dark");
-  data.accounts[0].initialBalance = 12345;
-  const db = createPrisma(url);
-  const run = promisify(execFile);
-  const importData = () => run(process.execPath, ["scripts/import-sqlite.ts", filename], {
-    env: { ...process.env, DATABASE_URL: url },
-  });
-  try {
-    assert.equal(await db.user.count(), 0, "The import test requires an empty database");
-    const oldDb = new FinanceAccountDb(filename);
-    let user;
-    try {
-      user = await oldDb.register(username, password);
-      assert.ok(user);
-      assert.equal(oldDb.importLegacy(user.id, data), true);
-      assert.equal(oldDb.save(user.id, 1, data), true);
-    } finally {
-      oldDb.close();
-    }
-    const original = await readFile(filename);
-    await importData();
-    const store = new FinancePostgres(db);
-    assert.deepEqual(await store.login(username, password), user);
-    assert.deepEqual(await store.read(user.id), { version: 2, data });
-    assert.equal((await db.legacyClaim.findUnique({ where: { singleton: 1 } })).userId, user.id);
-    await assert.rejects(importData(), /Target must be empty/);
-    assert.deepEqual(await store.read(user.id), { version: 2, data });
-    assert.deepEqual(await readFile(filename), original);
-  } finally {
-    await db.legacyClaim.deleteMany({ where: { user: { username } } });
-    await db.user.deleteMany({ where: { username } });
-    await db.$disconnect();
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-
 test("real PostgreSQL: savings contribution and transaction edits persist atomically", async () => {
   const url = new URL(process.env.TEST_DATABASE_URL);
   assert.equal(url.hostname, "127.0.0.1");
@@ -118,12 +68,21 @@ test("real PostgreSQL: savings contribution and transaction edits persist atomic
     assert.equal(await store.save(user.id, 0, data), true);
     const tx = { id: contributionTransactionId(goal.id, randomUUID()), accountId: data.accounts[0].id, categoryId: savingsCategoryId,
       type: "expense", amount: 20000, description: "Жинақ: Кітап", date: now.slice(0,10), createdAt: now, updatedAt: now };
+    const overdrawn = { ...data, goals: [{ ...goal, targetAmount: 150000, savedAmount: 121000 }],
+      categories: [...data.categories, { id: savingsCategoryId, name: "Жинақ", type: "expense" }],
+      transactions: [{ ...tx, amount: 120000 }],
+    };
+    assert.equal(await store.save(user.id, 1, overdrawn), false);
+    assert.equal((await store.read(user.id)).version, 1);
     const added = applyFinanceAction(data, { collection: "contributions", goal, transaction: tx });
     assert.ok(added.data);
     assert.equal(await store.save(user.id, 1, added.data), true);
     let loaded = await store.read(user.id);
     assert.equal(loaded.data.goals[0].savedAmount, 21000);
     assert.equal(contributionGoalId(loaded.data.transactions[0]), goal.id);
+    assert.deepEqual(await db.transaction.findUniqueOrThrow({ where: { userId_id: { userId: user.id, id: tx.id } },
+      select: { goalId: true, purpose: true },
+    }), { goalId: goal.id, purpose: "savings" });
     const edited = { ...loaded.data.transactions[0], amount: 25000 };
     const changed = applyFinanceAction(loaded.data, { collection: "transactions", previous: loaded.data.transactions[0], next: edited });
     assert.ok(changed.data);

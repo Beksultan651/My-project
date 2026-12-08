@@ -12,16 +12,22 @@ jobs:
     runs-on: ubuntu-latest
     env:
       NEXT_TELEMETRY_DISABLED: '1'
+      DATABASE_URL: postgresql://postgres@127.0.0.1:5432/qarjy_ci_test
+      DATABASE_URL_UNPOOLED: postgresql://postgres@127.0.0.1:5432/qarjy_ci_test
+      TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/qarjy_ci_test
+      TEST_APP_ORIGIN: http://127.0.0.1:3000
+      QARJY_ORIGIN: http://127.0.0.1:3000
+      KASE_LIVE_CATALOG: 'false'
     services:
       postgres:
         image: postgres:17
         env:
-          POSTGRES_DB: qarjy_ci
+          POSTGRES_DB: qarjy_ci_test
           POSTGRES_HOST_AUTH_METHOD: trust
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U postgres -d qarjy_ci"
+          --health-cmd "pg_isready -U postgres -d qarjy_ci_test"
           --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
@@ -33,22 +39,16 @@ jobs:
       - run: npm run check
       - run: npm audit --audit-level=high
       - name: Migrate and test PostgreSQL
-        env:
-          DATABASE_URL: postgresql://postgres@127.0.0.1:5432/qarjy_ci
-          TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/qarjy_ci
         run: |
+          node scripts/check-test-database.mjs
           npm run db:migrate
           npm exec -- prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
           npm run test:db
           npm run seed:content
           npm run seed:market
+          npm run seed:demo
       - run: npx playwright install --with-deps chromium
       - name: Check API and browser
-        env:
-          DATABASE_URL: postgresql://postgres@127.0.0.1:5432/qarjy_ci
-          TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/qarjy_ci
-          TEST_APP_ORIGIN: http://127.0.0.1:3000
-          QARJY_ORIGIN: http://127.0.0.1:3000
         run: |
           npm run start -- --hostname 127.0.0.1 &
           server=$!

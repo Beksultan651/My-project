@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
 import { SESSION_SECONDS } from "./finance-credentials.ts";
 
 const cookieName = "qarjy_account";
@@ -89,17 +88,9 @@ export async function readJson(request: Request, limit: number): Promise<Record<
   }
 }
 
-export function verifyLegacyKey(value: unknown) {
-  const expected = process.env.FINANCE_API_KEY;
-  if (typeof value !== "string" || !expected || expected.length < 32) return false;
-  const supplied = Buffer.from(value);
-  const secret = Buffer.from(expected);
-  return supplied.length === secret.length && timingSafeEqual(supplied, secret);
-}
-
 export async function authenticate(request: Request, register: boolean) {
   if (!sameOrigin(request)) return json({ error: "forbiddenOrigin" }, 403);
-  if (!allowAttempt("auth", 35)) return json({ error: "authRate" }, 429);
+  if (!allowAttempt("auth", 120)) return json({ error: "authRate" }, 429);
   const input = await readJson(request, 4096);
   const username = typeof input?.username === "string" ? input.username.trim().toLowerCase() : "";
   const password = input?.password;
