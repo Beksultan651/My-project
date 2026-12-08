@@ -1,4 +1,16 @@
 @import "tailwindcss";
+/* Sign-in has its own layout so the form remains clear on narrow screens. */
+.auth-page { min-height: 100dvh; display: grid; place-items: center; padding: 32px 20px; background: radial-gradient(circle at 15% 10%, #dfeedd 0, transparent 36%), linear-gradient(145deg, #f5f8f1, #e9f1ea); }
+.auth-card { width: min(100%, 490px); padding: clamp(24px, 5vw, 42px); border: 1px solid #dbe7d9; border-radius: 24px; background: #fff; box-shadow: 0 24px 70px #193e2d1a; }
+.auth-card .section-heading { align-items: flex-start; gap: 12px; }
+.auth-card h1 { font-size: clamp(24px, 4vw, 30px); margin-top: 25px; }
+.auth-card > .text-muted { line-height: 1.7; font-size: 14px; }
+.auth-card .form-stack input { min-height: 50px; border-radius: 10px; }
+.auth-card .form-stack > label { font-size: 13px; font-weight: 600; }
+.auth-card .form-error { padding: 12px 14px; background: #fff4f2; border-radius: 10px; }
+.auth-brand { display: flex; align-items: center; color: #254d3d; font-size: 28px; font-weight: 750; letter-spacing: -1px; }
+.auth-brand-icon { display: grid; place-items: center; width: 42px; height: 42px; margin-right: 10px; border-radius: 12px; background: #254d3d; color: #d5e9b8; }
+@media (max-width: 480px) { .auth-page { align-items: start; padding: 24px 14px; } .auth-card .section-heading { flex-wrap: wrap-reverse; } .auth-card .language-control { margin-left: auto; } }
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
 :root {

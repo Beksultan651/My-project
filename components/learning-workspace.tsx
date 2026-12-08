@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Modal } from "./ui";
+import { useI18n } from "./i18n-provider";
 
 type Person = {
   id: string;
@@ -24,7 +25,6 @@ const statuses: Record<Person["status"], string> = {
 const named = (person: Person) => person.fullName || person.username;
 const assigneeKey = (id: string | null) => id === null ? "demo" : "user:" + id;
 const personKey = (person: Person) => assigneeKey(person.status === "DEMO" ? null : person.id);
-const formatDate = (date: string | null) => date ? new Intl.DateTimeFormat("kk-KZ", { dateStyle: "medium" }).format(new Date(date)) : "—";
 const freshDraft = (assigneeId: string | null): Draft => ({ assigneeId, body: "", completed: false });
 
 function listTasks(tasks: Task[], status: TaskFilter, sort: Sort) {
@@ -57,6 +57,10 @@ export function LearningWorkspace({ admin, view, consentIds, initialScope }: {
   consentIds: Set<string>;
   initialScope: Scope;
 }) {
+  const { t, locale } = useI18n();
+  const formatDate = (date: string | null) => date && Number.isFinite(Date.parse(date))
+    ? new Intl.DateTimeFormat(locale === "kk" ? "kk-KZ" : locale === "ru" ? "ru-RU" : "en-US", { dateStyle: "medium" }).format(new Date(date))
+    : t("registrationDateMissing");
   const [data, setData] = useState<Data | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");

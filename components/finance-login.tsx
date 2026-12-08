@@ -42,10 +42,10 @@ export function FinanceLogin({ onAuthenticate, onRetry, loading, unavailable }: 
   }
 
   return (
-    <main className="main-content min-h-screen flex items-center justify-center" id="main-content">
-      <section className="panel w-full max-w-md p-8" aria-labelledby="auth-heading">
+    <main className="auth-page" id="main-content">
+      <section className="auth-card" aria-labelledby="auth-heading">
         <div className="section-heading">
-          <div><p className="eyebrow">qarjy.</p><h1 id="auth-heading">{t(registering ? "authRegister" : "authTitle")}</h1></div>
+          <div><p className="auth-brand"><span className="auth-brand-icon"><Icon name="leaf" size={22}/></span>qarjy<span className="brand-dot">.</span></p><h1 id="auth-heading">{t(registering ? "authRegister" : "authTitle")}</h1></div>
           <label className="language-control">
             <span className="sr-only">{t("language")}</span>
             <select className="language-select" value={locale} disabled={!ready} onChange={event => {
@@ -70,7 +70,7 @@ export function FinanceLogin({ onAuthenticate, onRetry, loading, unavailable }: 
             {registering && <label>{t("authConfirm")}
               <input name="confirm" type="password" required minLength={12} maxLength={128} autoComplete="new-password"/>
             </label>}
-            {(error || unavailable) && <p className="form-error" role="alert">{t(error || "serverUnavailable")}</p>}
+            {(error || unavailable) && <p className="form-error" role="alert">{t(error || unavailable || "serverUnavailable")}</p>}
             {(unavailable || error === "authError" || error === "serverUnavailable") && <button className="button button-outline w-full" type="button" disabled={loading || pending || retrying} onClick={() => void retry()}>
               {retrying ? t("loading") : t("retryPage")}
             </button>}

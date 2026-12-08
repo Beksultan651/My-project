@@ -92,6 +92,7 @@ export const messages = {
   adminGrants: ["Рұқсат аясындағы қаражат бөлу","Выделения в пределах разрешения","Authorized allocations"],
   adminRegistrationTrend: ["Соңғы алты айда тіркелгендер","Регистрации за последние шесть месяцев","Registrations in the last six months"],
   adminNoRegistrationDates: ["Тіркелу күні бар жазба жоқ.","Нет записей с датой регистрации.","No records have a registration date."],
+  registrationDateMissing: ["Тіркелген күні сақталмаған", "Дата регистрации не сохранена", "Registration date was not recorded"],
   adminMyActivity: ["Өзімнің соңғы әрекеттерім","Мои последние действия","My recent activity"],
   adminNoActivity: ["Журнал бос.","Журнал пуст.","The log is empty."],
   adminSearchPeople: ["Аты немесе email","Имя или email","Name or email"],

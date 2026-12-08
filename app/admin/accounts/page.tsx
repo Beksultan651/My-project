@@ -149,7 +149,7 @@ export default function AdminAccounts() {
         </div>
         <button type="button" className="button button-outline" onClick={()=>{setPage(1);setFilters({q:"",status:"",role:"",from:"",to:"",sort:"",demo:"",letter:""});}}>{t("adminReset")}</button>
         <div className="overflow-x-auto"><table className="w-full text-left"><thead><tr><th>{t("adminName")}</th><th>Email</th><th>{t("adminTaskFilter")}</th><th>{t("adminRole")}</th><th>{t("adminRegistered")}</th></tr></thead>
-          <tbody>{accounts.map(item=><tr key={item.id} className="border-t"><td><button className="text-link py-2" onClick={()=>void inspect(item.id)}>{item.fullName||item.username}</button>{item.isDemo && <small> · DEMO</small>}</td><td>{item.email??"—"}</td><td>{t(statuses[item.status])}</td><td>{t(item.isAdmin?"adminRoleAdmin":"adminRoleUser")}</td><td>{item.createdAt?.slice(0,10)??"—"}</td></tr>)}</tbody></table></div>
+          <tbody>{accounts.map(item=><tr key={item.id} className="border-t"><td><button className="text-link py-2" onClick={()=>void inspect(item.id)}>{item.fullName||item.username}</button>{item.isDemo && <small> · DEMO</small>}</td><td>{item.email??"—"}</td><td>{t(statuses[item.status])}</td><td>{t(item.isAdmin?"adminRoleAdmin":"adminRoleUser")}</td><td>{item.createdAt?.slice(0,10)??t("registrationDateMissing")}</td></tr>)}</tbody></table></div>
         {!accounts.length&&<p>{t("adminNoMatches")}</p>}
         <div className="flex gap-3 items-center">
           <button className="button button-outline" disabled={page===1} onClick={()=>{setLoading(true);setPage(page-1);}}>{t("adminPrevious")}</button>
@@ -157,7 +157,7 @@ export default function AdminAccounts() {
           <button className="button button-outline" disabled={page*20>=total} onClick={()=>{setLoading(true);setPage(page+1);}}>{t("adminNext")}</button>
         </div>
         {detail&&<Modal open wide title={detail.fullName || detail.username} onClose={()=>{if(!busy)setDetail(null);}}><div className="space-y-4">{error&&<p role="alert" className="form-error">{error}</p>}<div className="learning-profile"><section className="space-y-3"><h3>@{detail.username} {detail.isDemo && " · DEMO"}</h3>
-          <p>ID · {detail.id}</p><p>{detail.email??"—"} · {t(statuses[detail.status])}</p><p>{t("adminActivity")} · {detail.lastSeenAt?.slice(0,10)??"—"}</p><p>{t("adminRegistered")} · {detail.createdAt?.slice(0,10)??"—"}</p>
+          <p>ID · {detail.id}</p><p>{detail.email??"—"} · {t(statuses[detail.status])}</p><p>{t("adminActivity")} · {detail.lastSeenAt?.slice(0,10)??"—"}</p><p>{t("adminRegistered")} · {detail.createdAt?.slice(0,10)??t("registrationDateMissing")}</p>
           {!detail.isAdmin&&<>
             <form className="form-stack" onSubmit={event=>{event.preventDefault();void change("PATCH",{action:"metadata",id:detail.id,fullName:name});}}>
               <label>{t("adminFullName")}<input value={name} maxLength={100} onChange={event=>setName(event.target.value)}/></label><button className="button button-outline" disabled={busy}>{t("save")}</button>
