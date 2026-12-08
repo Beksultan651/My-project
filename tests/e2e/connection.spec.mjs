@@ -47,3 +47,20 @@ test("connection retry preserves the error until the health check succeeds", asy
   await expect(page.locator('input[name="username"]')).toBeVisible();
   expect(checks).toBe(2);
 });
+
+test("an unreadable saved snapshot is not described as a connection failure", async ({ page }) => {
+  let invalid = true;
+  await page.route("**/api/finance", route => route.fulfill({
+    status: invalid ? 500 : 401,
+    json: { error: invalid ? "storageInvalid" : "unauthenticated" },
+  }));
+  await page.route("**/api/health", route => route.fulfill({ status: 200, json: { status: "ok" } }));
+  await page.goto("/");
+  await expect(page.getByRole("alert")).toContainText("Сақталған деректерді оқу мүмкін болмады");
+  const retry = page.getByRole("button", { name: "Қайталап көру" });
+  await retry.click();
+  await expect(page.getByRole("alert")).toContainText("Сақталған деректерді оқу мүмкін болмады");
+  invalid = false;
+  await retry.click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});

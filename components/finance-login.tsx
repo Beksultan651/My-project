@@ -7,9 +7,9 @@ import { isLocale, locales, localeNames, type MessageKey } from "@/lib/i18n";
 
 export function FinanceLogin({ onAuthenticate, onRetry, loading, unavailable }: {
   onAuthenticate: (mode: "login" | "register", username: string, password: string) => Promise<MessageKey | null>;
-  onRetry: () => Promise<boolean>;
+  onRetry: () => Promise<MessageKey | null>;
   loading: boolean;
-  unavailable: boolean;
+  unavailable: MessageKey | null;
 }) {
   const { t, locale, setLocale, ready } = useI18n();
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -35,7 +35,7 @@ export function FinanceLogin({ onAuthenticate, onRetry, loading, unavailable }: 
   async function retry() {
     setRetrying(true);
     try {
-      setError(await onRetry() ? null : "serverUnavailable");
+      setError(await onRetry());
     } finally {
       setRetrying(false);
     }

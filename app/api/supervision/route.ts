@@ -303,6 +303,9 @@ export async function GET(req: Request) {
     try {
       return await handle(req);
     } catch (error) {
+      const rawCode = error && typeof error === "object" && "code" in error ? error.code : null;
+      const code = typeof rawCode === "string" && /^(?:P\d{4}|[0-9A-Z]{5})$/.test(rawCode) ? rawCode : "unknown";
+      console.error(JSON.stringify({ event: "supervision.read_failed", code }));
       if (!(error instanceof Error) || !/timeout exceeded when trying to connect/i.test(error.message)) {
         return json({ error: "serverUnavailable" }, 503);
       }
@@ -313,7 +316,10 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     return await handle(req);
-  } catch {
+  } catch (error) {
+    const rawCode = error && typeof error === "object" && "code" in error ? error.code : null;
+    const code = typeof rawCode === "string" && /^(?:P\d{4}|[0-9A-Z]{5})$/.test(rawCode) ? rawCode : "unknown";
+    console.error(JSON.stringify({ event: "supervision.write_failed", code }));
     return json({ error: "serverUnavailable" }, 503);
   }
 }

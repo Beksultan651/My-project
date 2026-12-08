@@ -62,5 +62,14 @@ async function handle(request: Request) {
   await db.$transaction(tx => syncMarket(tx, userId, { id, symbol, isBuy, quantity }));
   return json({},201);
 }
-async function endpoint(request: Request) { try { return await handle(request); } catch(error) { return json({}, error instanceof MarketError ? error.status : 503); } }
+async function endpoint(request: Request) {
+  try { return await handle(request); }
+  catch (error) {
+    const status = error instanceof MarketError ? error.status : 503;
+    const rawCode = error && typeof error === "object" && "code" in error ? error.code : null;
+    const code = typeof rawCode === "string" && /^(?:P\d{4}|[0-9A-Z]{5})$/.test(rawCode) ? rawCode : "unknown";
+    console.error(JSON.stringify({ event: "market.operation_failed", status, code }));
+    return json({ error: status === 422 ? "orderDeclined" : "marketUnavailable" }, status);
+  }
+}
 export { endpoint as GET, endpoint as POST };

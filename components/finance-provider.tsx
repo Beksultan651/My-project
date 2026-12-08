@@ -51,7 +51,11 @@ async function refresh() {
       publish({ ...initial, initialized: true });
       return false;
     }
-    if (!response.ok) throw new Error();
+    if (!response.ok) {
+      const error = await readError(response, "serverUnavailable");
+      publish({ ...snapshot, initialized: true, storageError: error });
+      return false;
+    }
     const saved = await response.json() as { user: Viewer; data: unknown; version: number };
     const sameUser = snapshot.user?.id === saved.user.id;
     const initialFinance = sameUser && snapshot.revision === 0 ? financeOnly(snapshot)
@@ -73,10 +77,10 @@ function retryConnection() {
       const response = await fetch("/api/health", { cache: "no-store" });
       if (!response.ok) throw new Error();
       await refresh();
-      return snapshot.storageError === "";
+      return snapshot.storageError || null;
     } catch {
       publish({ ...snapshot, initialized: true, storageError: "serverUnavailable" });
-      return false;
+      return "serverUnavailable";
     }
   });
 }
@@ -99,7 +103,8 @@ function authenticate(mode: "login" | "register", username: string, password: st
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password }),
       });
       if (!response.ok) return readError(response, "authError");
-      return await refresh() ? null : "authError";
+      const refreshed = await refresh();
+      return refreshed ? null : (snapshot.storageError || "authError");
     } catch {
       return "authError";
     }
@@ -229,7 +234,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   return (
     <FinanceContext.Provider value={{ data, update, save, logout, importLocal, notify }}>
       {data.user ? <div key={data.user.id}>{children}</div> :
-        <FinanceLogin onAuthenticate={authenticate} onRetry={retryConnection} loading={!data.initialized} unavailable={!!data.storageError} />}
+        <FinanceLogin onAuthenticate={authenticate} onRetry={retryConnection} loading={!data.initialized} unavailable={data.storageError || null} />}
       {data.user && toast && <div role="status" className="toast"><Icon name="check" size={18}/>{toast}</div>}
     </FinanceContext.Provider>
   );

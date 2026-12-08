@@ -5,15 +5,24 @@ import { isFinanceData } from "@/lib/finance-storage";
 
 export async function GET(request: Request) {
   if (request.headers.has("origin") && !sameOrigin(request)) return json({ error: "forbiddenOrigin" }, 403);
+  const token = getToken(request);
+  if (!token) return json({ error: "unauthenticated" }, 401);
+  let phase = "session";
   try {
     const store = getFinanceAccountDb();
-    const user = await store.session(getToken(request));
+    const user = await store.session(token);
     if (!user) return json({ error: "unauthenticated" }, 401);
+    phase = "snapshot";
     const record = await store.read(user.id);
-    if (record.version !== 0 && !isFinanceData(record.data)) return json({ error: "serverUnavailable" }, 500);
+    if (record.version !== 0 && !isFinanceData(record.data)) throw new Error("Invalid stored finance snapshot");
     return json({ user, ...record });
-  } catch {
-    return json({ error: "serverUnavailable" }, 500);
+  } catch (error) {
+    const rawCode = error && typeof error === "object" && "code" in error ? error.code : null;
+    const code = typeof rawCode === "string" && /^(?:P\d{4}|[0-9A-Z]{5})$/.test(rawCode) ? rawCode : "unknown";
+    const invalidSnapshot = error instanceof Error && error.message === "Invalid stored finance snapshot";
+    console.error(JSON.stringify({ event: "finance.read_failed", phase, code,
+      reason: invalidSnapshot ? "invalid_snapshot" : "query_failed" }));
+    return json({ error: invalidSnapshot ? "storageInvalid" : "serverUnavailable" }, 500);
   }
 }
 

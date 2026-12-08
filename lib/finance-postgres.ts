@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { derive, dummySalt, SESSION_SECONDS, tokenHash, type FinanceUser } from "./finance-credentials.ts";
-import { parseMoney } from "./finance.ts";
+import { emptyData, parseMoney } from "./finance.ts";
 import { isFinanceData } from "./finance-storage.ts";
 import { contributionGoalId, transferKey, validSavingsSnapshot } from "./finance-records.ts";
 import type { FinanceData } from "../types/finance";
@@ -177,7 +177,13 @@ export class FinancePostgres {
     const orderBy = { position: "asc" } as const;
     const ledger = await this.db.$transaction(tx => tx.ledger.findUnique({
       where: { userId },
-      include: { accounts: { orderBy }, categories: { orderBy }, transactions: { orderBy }, goals: { orderBy }, budget: true },
+      include: { accounts: { orderBy }, categories: { orderBy }, transactions: {
+        orderBy,
+        // Only read fields used by the finance snapshot. Older databases may not
+        // have the separate purpose/goalId columns until the migration is run.
+        select: { userId: true, position: true, id: true, accountId: true, categoryId: true,
+          type: true, amount: true, description: true, date: true, createdAt: true, updatedAt: true },
+      }, goals: { orderBy }, budget: true },
     }), { isolationLevel: "RepeatableRead" });
     if (!ledger) return { version: 0, data: null };
 
@@ -185,12 +191,12 @@ export class FinancePostgres {
       version: 2,
       accounts: ledger.accounts.map(row => ({ ...unowned(row), initialBalance: Number(row.initialBalance) })),
       categories: ledger.categories.map(unowned),
-      transactions: ledger.transactions.map(({ purpose, goalId, ...row }) => {
-        void purpose; void goalId;
-        return { ...unowned(row), amount: Number(row.amount) };
-      }),
+      transactions: ledger.transactions.map(row => ({ ...unowned(row), amount: Number(row.amount) })),
       goals: ledger.goals.map(row => ({ ...unowned(row), targetAmount: Number(row.targetAmount), savedAmount: Number(row.savedAmount) })),
-      completedLessons: ledger.completedLessons, theme: ledger.theme, budget: ledger.budget?.input,
+      completedLessons: ledger.completedLessons, theme: ledger.theme,
+      // Budgets were optional in the first PostgreSQL schema. Treat a missing
+      // row as the empty budget so old accounts can still open after login.
+      budget: ledger.budget?.input ?? emptyData.budget,
     };
     if (!isFinanceData(data)) throw new Error("Invalid stored finance snapshot");
     return { version: ledger.revision, data };

@@ -28,7 +28,7 @@ const words = {
   historyEmpty:["Тапсырыс тарихы әлі бос.","История заявок пока пуста.","Order history is empty."],
   paymentsEmpty:["Купон немесе өтеу жазбасы әзірге жоқ.","Выплат купонов или погашения пока нет.","There are no coupon or maturity payments yet."],
   fee:["Комиссия","Комиссия","Fee"], total:["Жалпы","Итого","Total"], submit:["Виртуалды тапсырыс","Виртуальная заявка","Virtual order"],
-  success:["Тапсырыс орындалды","Заявка исполнена","Order filled"], failure:["Операция орындалмады. Ақша мен құрал санын тексеріңіз.","Операция не выполнена. Проверьте деньги и количество.","Operation failed. Check cash and holdings."],
+  success:["Тапсырыс орындалды","Заявка исполнена","Order filled"], failure:["Операция орындалмады. Ақша мен құрал санын тексеріңіз.","Операция не выполнена. Проверьте деньги и количество.","Operation failed. Check cash and holdings."], serverFailure:["Нарық деректерін жүктеу мүмкін болмады. Қайталап көріңіз.","Не удалось загрузить данные рынка. Попробуйте ещё раз.","Market data could not load. Try again."],
   history:["Тапсырыстар","История заявок","Orders"], payments:["Купон және өтеу","Купоны и погашение","Coupons and maturity"],
   driverStock:["Баға ойдан шығарылған бағыт пен сценарий бойынша өзгереді.","Цена меняется по условному тренду и сценарию.","Price follows a fictional trend and scenario."],
   driverBond:["Баға болашақ купондар мен өтеу сомасынан есептеледі.","Цена рассчитывается из будущих купонов и погашения.","Price reflects discounted future coupons and principal."],
@@ -55,7 +55,7 @@ export default function Market() {
   const label=(key:keyof typeof words)=>words[key][language];
   const kaseLocale=language===0?"kz":language===1?"ru":"en";
   const [data,setData]=useState<Data|null>(null),[symbol,setSymbol]=useState(""),[search,setSearch]=useState(""),[kind,setKind]=useState(""),[sort,setSort]=useState("symbol");
-  const [range,setRange]=useState(30),[quantity,setQuantity]=useState("1"),[buy,setBuy]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(false),[success,setSuccess]=useState(false);
+  const [range,setRange]=useState(30),[quantity,setQuantity]=useState("1"),[buy,setBuy]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState<false|"order"|"server">(false),[success,setSuccess]=useState(false);
   const intent=useRef<{payload:string;id:string}|null>(null);
   const orderPending=useRef(false);
   const refreshId=useRef(0);
@@ -87,7 +87,7 @@ export default function Market() {
   },[]);
   useEffect(()=>{const c=new AbortController();
     fetch("/api/market",{signal:c.signal,method:"POST",headers:{"Content-Type":"application/json"},body:'{"action":"sync"}'})
-      .then(r=>{if(!r.ok)throw Error();return refresh("",c.signal);}).catch(()=>{if(!c.signal.aborted)setError(true);});
+      .then(r=>{if(!r.ok)throw Error();return refresh("",c.signal);}).catch(()=>{if(!c.signal.aborted)setError("server");});
     return()=>c.abort();
   },[refresh]);
   function money(v:string|bigint) {const n=BigInt(v), x=n<0n?-n:n, f=new Intl.NumberFormat(locale),sep=f.formatToParts(1.1).find(p=>p.type==="decimal")?.value??".";
@@ -144,27 +144,29 @@ export default function Market() {
     setBusy(true);setError(false);setSuccess(false);
     const order={symbol,isBuy:buy,quantity:submitted},payload=JSON.stringify(order),id=intent.current?.payload===payload?intent.current.id:createRecordId();
     intent.current={payload,id};
+    let serverFailure = false;
     try {const r=await fetch("/api/market",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...order,id})});
-      if(!r.ok)throw Error();await refresh(symbol);intent.current=null;setSuccess(true);
-    }catch{setError(true);}finally{orderPending.current=false;setBusy(false);}
+      if(!r.ok){serverFailure=r.status>=500;setError(serverFailure?"server":"order");throw Error();}
+      await refresh(symbol);intent.current=null;setSuccess(true);
+    }catch{if(!serverFailure)setError("order");}finally{orderPending.current=false;setBusy(false);}
   }
   function prepareSale(position: Data["positions"][number], all: boolean) {
     setSymbol(position.symbol); setBuy(false); setQuantity(all ? String(position.quantity) : "1"); setSuccess(false);
-    void refresh(position.symbol).catch(() => setError(true));
+    void refresh(position.symbol).catch(() => setError("server"));
     requestAnimationFrame(() => orderForm.current?.querySelector("input")?.focus());
   }
   return <div className="space-y-5">
     <PageHeading title={label("title")}><Link href="/simulations" className="button button-outline">{t("simulations")}</Link></PageHeading>
     <p className="info-note">{label("disclaimer")}</p>
     {!data&&!error&&<p role="status">{t("loading")}</p>}
-    {error&&<p role="alert" className="form-error">{label("failure")} <button type="button" className="text-link" onClick={()=>{setError(false);void refresh(symbol).catch(()=>setError(true));}}>{t("retryPage")}</button></p>}
+    {error&&<p role="alert" className="form-error">{label(error === "server" ? "serverFailure" : "failure")} <button type="button" className="text-link" onClick={()=>{setError(false);void refresh(symbol).catch(()=>setError("server"));}}>{t("retryPage")}</button></p>}
     {data&&<>
       <section className="learning-stats"><div className="panel">{label("cash")}<strong>{money(data.cash)}</strong></div><div className="panel">{label("value")}<strong>{money(value)}</strong></div><div className="panel">{label("profit")}<strong>{money(value-BigInt(data.startingCash))}</strong></div><div className="panel">{label("realized")}<strong>{money(data.realizedPnl)}</strong></div></section>
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="panel space-y-4"><div className="form-stack"><label>{label("search")}<input maxLength={64} value={search} onChange={e=>setSearch(e.target.value)}/></label>
           <label>{label("sort")}<select value={sort} onChange={e=>setSort(e.target.value)}><option value="symbol">{label("symbol")}</option><option value="price">{label("price")}</option></select></label>
           <label>{t("transactionType")}<select value={kind} onChange={e=>setKind(e.target.value)}><option value="">{label("all")}</option><option value="STOCK">{label("stocks")}</option><option value="BOND">{label("bonds")}</option></select></label></div>
-          <ul>{list.map(i=><li className="flex justify-between gap-3 border-b py-2" key={i.symbol}><button className="text-link" type="button" onClick={()=>{setSymbol(i.symbol);void refresh(i.symbol).catch(()=>setError(true));}}>{displayTicker(i.symbol)} · {displayName(i)}</button><span>{money(i.price)}{i.source==="KASE"&&<small className="block">{label("practiceNote")}</small>}</span></li>)}</ul>
+          <ul>{list.map(i=><li className="flex justify-between gap-3 border-b py-2" key={i.symbol}><button className="text-link" type="button" onClick={()=>{setSymbol(i.symbol);void refresh(i.symbol).catch(()=>setError("server"));}}>{displayTicker(i.symbol)} · {displayName(i)}</button><span>{money(i.price)}{i.source==="KASE"&&<small className="block">{label("practiceNote")}</small>}</span></li>)}</ul>
           {kaseQuery.length>=2&&<section className="space-y-2" aria-label={label("kaseResults")}>
             <h2>{label("kaseResults")}</h2>
             <p>{label(kase?.mode==="live"?"kaseLive":"kaseSnapshot")}</p>
